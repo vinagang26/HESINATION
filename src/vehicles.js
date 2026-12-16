@@ -3,7 +3,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { types } from './traffic.js';
+import { types } from './scatter.js';
 
 const paints = [0xe7e6e1, 0x545962, 0xa6aaaf, 0x34373b, 0xbfc3c7];
 const trim = new MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.36 });
@@ -75,9 +75,9 @@ export function fleet(scene) {
     return group;
   }
 
-  return rows => {
+  return cars => {
     let index = 0;
-    for (const row of rows) for (const car of row.cars) {
+    for (const car of cars) {
       if (car.ahead < -10) continue;
       const group = pool[index] ??= create();
       index++;

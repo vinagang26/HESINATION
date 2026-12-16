@@ -113,21 +113,18 @@ export const sound = {
   windTopHz: 3200,       // top-speed upper frequency
 };
 
-export const laneCount = 6;
+export const laneCount = 4;
+export const startSpeedKmh = 200;
 
-// Traffic stays in lane. Spacing also accounts for steering speed, stagger,
-// bounded drift and vehicle lengths.
 export const traffic = {
-  cruiseKmh: 92,
-  lowSpeedRatio: 0.90,    // cap relative to forward speed when starting or slowing
-  firstMetres: 65,
-  laneChangeSeconds: 1.32, // minimum time between ordinary groups
-  extraSpacing: 32,       // random extra distance between groups, metres
-  stagger: 7,             // maximum longitudinal offset within a group
-  drift: 6,               // bounded variation around each car's cruise position
-  density: 0.5,           // chance of filling each non-reserved lane
-  sweepChance: 0.18,      // chance of starting a diagonal sequence of gaps
-  viewDistance: 400,
+  cruiseKmh: 180,
+  firstMetres: 28,
+  density: 30,          // cars per 100 metres
+  chaos: 0.85,          // 0–1, variation in lateral and longitudinal clumping
+  pathWidth: 2.68,      // metres, including player width
+  maxFlatOutSeconds: 5, // target ceiling between braking points at speed
+  patternWeights: { stairs: 3, zigzag: 4, jump: 3 },
+  viewDistance: 150,
 };
 
 export const rules = {

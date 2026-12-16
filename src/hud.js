@@ -3,7 +3,7 @@ import { rules } from './config.js';
 const byId = id => document.getElementById(id);
 const speed = byId('speed'), score = byId('score'), combo = byId('combo');
 const timer = byId('timer'), bar = byId('remaining'), reward = byId('reward');
-const crash = byId('crash');
+const crash = byId('crash'), pattern = byId('pattern');
 const points = new Intl.NumberFormat('en-US');
 
 function write(element, value) {
@@ -11,6 +11,7 @@ function write(element, value) {
 }
 
 export function showHUD(drive, run, canRestart) {
+  if (!pattern.hidden) write(pattern, run.pattern ?? '');
   write(speed, String(Math.round(drive.speed * 3.6)));
   write(score, points.format(run.score));
   timer.hidden = combo.hidden = run.combo === 0;

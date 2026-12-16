@@ -1,7 +1,7 @@
 import { Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { Wind } from './wind.js';
-import { handling, camera, wind, sound, rules, traffic, lights, laneCount } from './config.js';
+import { handling, camera, wind, sound, rules, traffic, lights, laneCount, startSpeedKmh } from './config.js';
 import { Chase } from './chase.js';
 import { Drive } from './drive.js';
 import { keyboard } from './input.js';
@@ -10,6 +10,7 @@ import { setupLighting } from './lighting.js';
 import { buildHighway, laneCenters, startLane, lateralLimit } from './highway.js';
 import { Traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
+import { pathOverlay } from './pathOverlay.js';
 import { showHUD } from './hud.js';
 
 const status = document.getElementById('status');
@@ -39,6 +40,7 @@ async function start() {
   const input = keyboard();
   const moveRoad = buildHighway(scene);
   const moveTraffic = fleet(scene);
+  const line = pathOverlay(scene);
   const moveCar = await loadAMG(scene);
 
   function resize() {
@@ -56,16 +58,22 @@ async function start() {
     last = undefined;
     restartAt = Infinity;
     drive = new Drive(handling, lateralLimit);
+    drive.speed = startSpeedKmh / 3.6;
     drive.x = laneCenters[startLane];
-    run = new Traffic(handling.topSpeedKmh);
+    run = new Traffic();
     chase.reset();
     chase.x = drive.x;
     audio.setCrashed(false);
   }
   restart();
   window.addEventListener('keydown', event => {
-    if (event.code !== 'KeyR' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (run.hit && performance.now() >= restartAt) restart();
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.code === 'KeyL') line.visible = !line.visible;
+    if (event.code === 'KeyP') {
+      const pattern = document.getElementById('pattern');
+      pattern.hidden = !pattern.hidden;
+    }
+    if (event.code === 'KeyR' && run.hit && performance.now() >= restartAt) restart();
   });
   document.addEventListener('visibilitychange', () => { last = undefined; });
 
@@ -86,12 +94,13 @@ async function start() {
         }
       }
       moveRoad(drive.distance);
-      moveTraffic(run.rows);
+      moveTraffic(run.cars);
       moveCar(drive);
       chase.update(dt, drive);
       streaks.update(drive.distance, chase.windStrength);
       audio.update(dt, drive);
     }
+    if (line.visible) line.update(run);
     showHUD(drive, run, time >= restartAt);
     renderer.render(scene, chase.camera);
   }
