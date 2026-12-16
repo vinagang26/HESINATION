@@ -1,14 +1,56 @@
-import { laneWidth } from './highway.js';
-import { traffic, rules } from './config.js';
+import { laneCenters, laneWidth, startLane } from './highway.js';
+import { handling, traffic, rules } from './config.js';
 
 export const types = [
   { width: 1.80, length: 4.52, height: 1.45, roofEnd: 0.72 },
   { width: 1.88, length: 4.68, height: 1.69, roofEnd: 1.55 },
   { width: 1.76, length: 4.14, height: 1.48, roofEnd: 1.24 },
 ];
-const lanes = [-1, 0, 1];
+const lanes = laneCenters.map((_, i) => i);
 const pick = items => items[Math.floor(Math.random() * items.length)];
 const longest = Math.max(...types.map(t => t.length));
+
+// Every route starts within one lane of the previous opening. Only start a
+// sweep if there is room to keep moving in one direction for at least two steps.
+function planGaps(previous) {
+  const open = pick(lanes.filter(i => Math.abs(i - previous) <= 1));
+  const gaps = [open];
+  if (Math.random() >= traffic.sweepChance) return gaps;
+  const directions = [-1, 1].filter(d => lanes.includes(open + 2 * d));
+  if (!directions.length) return gaps;
+  const step = pick(directions);
+  while (gaps.length < 4 && lanes.includes(gaps.at(-1) + step)) {
+    gaps.push(gaps.at(-1) + step);
+  }
+  return gaps;
+}
+
+function occupiedLanes(open, sweep) {
+  const candidates = lanes.filter(i => i !== open);
+  // Frame diagonal gaps with cars. Keep a second exit on wider roads.
+  const sides = sweep ? candidates.filter(i => Math.abs(i - open) === 1) : [];
+  const others = candidates.filter(i => !sides.includes(i) && Math.random() < traffic.density);
+  if (lanes.length >= 4 && sides.length + others.length === candidates.length) {
+    others.splice(Math.floor(Math.random() * others.length), 1);
+  }
+  if (!sides.length && !others.length) return [pick(candidates)];
+  return sides.concat(others);
+}
+
+function rowSpacing(topKmh, sweep) {
+  // Match Drive's heading limit and steering fade at the fastest approach.
+  const top = topKmh / 3.6;
+  const turnScale = handling.lateralSpeed / Math.sin(handling.maxHeadingDeg * Math.PI / 180);
+  const lateral = handling.lateralSpeed * top / Math.hypot(top, turnScale) * (1 - handling.highSpeedFade);
+  const ramp = Math.max(handling.turnInTime, lateral / (2 * handling.lateralAccel));
+  const change = laneWidth / lateral + ramp + handling.lateralTime;
+  const cruise = Math.min(traffic.cruiseKmh, topKmh * traffic.lowSpeedRatio);
+  const closing = (topKmh - cruise) / 3.6 * 1.1;
+  // Leave the full manoeuvre clear even if both rows stagger and drift together.
+  const clearance = rules.playerLength + longest + 2 * (traffic.stagger + traffic.drift);
+  const seconds = sweep ? change : Math.max(change, traffic.laneChangeSeconds);
+  return clearance + closing * seconds + (sweep ? 0 : Math.random() * traffic.extraSpacing);
+}
 
 // Overlap on all four axes of the two cars' oriented rectangles.
 // Ignore mirrors and inset bumpers so a close cut can still succeed.
@@ -28,6 +70,7 @@ function touches(drive, other, dx, dz) {
 export class Traffic {
   constructor(topKmh) {
     this.rows = [];
+    this.gaps = [];
     this.distance = 0;   // relative travel through traffic
     this.flow = 0;       // metres travelled by the cruising traffic
     this.score = this.combo = this.remaining = this.popup = this.award = 0;
@@ -38,25 +81,18 @@ export class Traffic {
   fill(topKmh) {
     let last = this.rows.at(-1);
     while (!last || last.at - this.distance < traffic.viewDistance) {
-      // All cars share one moving reference. Their bounded excursions cannot
-      // close this much space, even if two neighbouring rows drift together.
-      const cruise = Math.min(traffic.cruiseKmh, topKmh * traffic.lowSpeedRatio);
-      const closing = (topKmh - cruise) / 3.6 * 1.1;
-      const clearance = rules.playerLength + longest + 2 * (traffic.stagger + traffic.drift);
-      const spacing = clearance + closing * traffic.laneChangeSeconds;
-      const at = !last ? traffic.firstMetres :
-        last.at + spacing + Math.random() * traffic.extraSpacing;
-      const open = last ? pick(lanes.filter(i => Math.abs(i - last.open) <= 1)) : pick([-1, 1]);
-      const occupied = lanes.filter(i => i !== open);
-      // Start with one readable overtake. The next group leaves an adjacent exit.
-      const blocked = !last ? [0] :
-        Math.random() < traffic.doubleChance ? occupied : [pick(occupied)];
+      // Keep the first overtake simple. Carry pending sweep steps across fills.
+      const continuing = this.gaps.length > 0;
+      if (last && !continuing) this.gaps = planGaps(last.open);
+      const at = last ? last.at + rowSpacing(topKmh, continuing) : traffic.firstMetres;
+      const open = last ? this.gaps.shift() : pick(lanes.filter(i => Math.abs(i - startLane) === 1));
+      const blocked = last ? occupiedLanes(open, continuing || this.gaps.length > 0) : [startLane];
       const cars = blocked.map(lane => {
         const type = pick(types);
         const phase = Math.random() * Math.PI * 2;
         const base = at + (Math.random() * 2 - 1) * traffic.stagger;
         return {
-          type, x: lane * laneWidth, phase, base,
+          type, x: laneCenters[lane], phase, base,
           ahead: base - this.distance + traffic.drift * Math.sin(phase + this.flow * this.rate),
           closest: Infinity, passed: false, paint: Math.random(),
         };

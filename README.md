@@ -20,7 +20,8 @@ to start a fresh run. Audio mute persists across restarts.
 Edit **src/config.js** while the dev server is running. Handling and camera
 adjustments apply live. Reload to regenerate all traffic with new settings.
 
-- `traffic` sets cruise speed, spacing and the chance of paired cars. Each group leaves at least one open lane reachable from the previous opening.
+- `laneCount` sets the highway width in lanes. The car starts in the middle lane or just right of center on even-width roads.
+- `traffic.density` sets the chance of filling each optional lane. Each group has at least one car and a reachable opening. `traffic.sweepChance` controls how often openings line up diagonally across three or four lanes.
 - `rules` sets the collision margins, pass threshold, scoring, combo window and restart delay.
 - `lights` adjusts rear LED and lens intensity.
 

@@ -1,13 +1,13 @@
 import { Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { Wind } from './wind.js';
-import { handling, camera, wind, sound, rules, traffic, lights } from './config.js';
+import { handling, camera, wind, sound, rules, traffic, lights, laneCount } from './config.js';
 import { Chase } from './chase.js';
 import { Drive } from './drive.js';
 import { keyboard } from './input.js';
 import { loadAMG } from './amg.js';
 import { setupLighting } from './lighting.js';
-import { buildHighway, lateralLimit } from './highway.js';
+import { buildHighway, laneCenters, startLane, lateralLimit } from './highway.js';
 import { Traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
 import { showHUD } from './hud.js';
@@ -24,6 +24,7 @@ async function start() {
   if (import.meta.hot) {
     import.meta.hot.accept('./config.js', next => {
       if (!next) return;
+      if (next.laneCount !== laneCount) return location.reload();
       Object.assign(handling, next.handling);
       Object.assign(camera, next.camera);
       Object.assign(wind, next.wind);
@@ -55,8 +56,10 @@ async function start() {
     last = undefined;
     restartAt = Infinity;
     drive = new Drive(handling, lateralLimit);
+    drive.x = laneCenters[startLane];
     run = new Traffic(handling.topSpeedKmh);
     chase.reset();
+    chase.x = drive.x;
     audio.setCrashed(false);
   }
   restart();

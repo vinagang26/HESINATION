@@ -3,6 +3,7 @@ import {
   EquirectangularReflectionMapping, FogExp2, HalfFloatType, PCFShadowMap,
   RGBAFormat, WebGLRenderer,
 } from 'three';
+import { halfWidth } from './highway.js';
 
 // Generate a linear, half-float HDR panorama once. The sky and long bright
 // strips to either side give the paint distinct highlights as the car yaws.
@@ -53,7 +54,10 @@ export function setupLighting(scene, canvas) {
   const sun = new DirectionalLight(0xfffbf5, 2.3);
   sun.position.set(-2.8, 10, -1.8);
   sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 0.1, far: 30 });
+  const extent = halfWidth + 4;
+  Object.assign(sun.shadow.camera, {
+    left: -extent, right: extent, top: extent, bottom: -extent, near: 0.1, far: 30,
+  });
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.normalBias = 0.012;

@@ -113,17 +113,20 @@ export const sound = {
   windTopHz: 3200,       // top-speed upper frequency
 };
 
-// Traffic stays in lane. The spacing floor is computed from top speed and
-// laneChangeSeconds, plus space for stagger, speed variation and car lengths.
+export const laneCount = 6;
+
+// Traffic stays in lane. Spacing also accounts for steering speed, stagger,
+// bounded drift and vehicle lengths.
 export const traffic = {
   cruiseKmh: 92,
   lowSpeedRatio: 0.90,    // cap relative to forward speed when starting or slowing
   firstMetres: 65,
-  laneChangeSeconds: 1.32,
+  laneChangeSeconds: 1.32, // minimum time between ordinary groups
   extraSpacing: 32,       // random extra distance between groups, metres
   stagger: 7,             // maximum longitudinal offset within a group
   drift: 6,               // bounded variation around each car's cruise position
-  doubleChance: 0.48,     // probability of a pair instead of a single vehicle
+  density: 0.5,           // chance of filling each non-reserved lane
+  sweepChance: 0.18,      // chance of starting a diagonal sequence of gaps
   viewDistance: 400,
 };
 

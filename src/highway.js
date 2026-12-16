@@ -2,9 +2,15 @@ import {
   BoxGeometry, CanvasTexture, Color, InstancedMesh, Mesh, MeshStandardMaterial,
   Object3D, PlaneGeometry, RepeatWrapping, SRGBColorSpace,
 } from 'three';
+import { laneCount } from './config.js';
 
 export const laneWidth = 3.85;
-const halfWidth = 7;
+export const laneCenters = Array.from({ length: laneCount },
+  (_, i) => (i - (laneCount - 1) / 2) * laneWidth);
+export const startLane = Math.floor(laneCount / 2);
+const laneSpan = laneCount * laneWidth;
+const shoulder = 1.225;
+export const halfWidth = laneSpan / 2 + shoulder;
 const period = 12;
 export const lateralLimit = halfWidth - 1.35;
 
@@ -12,15 +18,16 @@ export const lateralLimit = halfWidth - 1.35;
 // or coplanar stripes flickering in the distance.
 function asphalt() {
   const canvas = document.createElement('canvas');
-  canvas.width = 1400;
-  canvas.height = 1200;
+  const scale = 100; // pixels per metre
+  canvas.width = Math.round(halfWidth * 2 * scale);
+  canvas.height = period * scale;
   const ctx = canvas.getContext('2d');
   const pixels = ctx.createImageData(canvas.width, canvas.height);
   for (let x = 0; x < canvas.width; x++) {
-    const metres = Math.abs(x / 100 - halfWidth);
-    const track = Math.abs(metres - (metres > laneWidth / 2 ? laneWidth : 0));
+    const metres = x / scale - halfWidth;
+    const track = Math.min(...laneCenters.map(center => Math.abs(metres - center)));
     const wear = 6 * Math.exp(-(((track - 0.81) / 0.25) ** 2));
-    const gray = 51 - wear - (metres > 5.85 ? 8 : 0) + Math.random() * 3;
+    const gray = 51 - wear - (Math.abs(metres) > laneSpan / 2 + 0.075 ? 8 : 0) + Math.random() * 3;
     for (let y = 0; y < canvas.height; y++) {
       const offset = 4 * (y * canvas.width + x);
       const v = gray + (Math.random() - 0.5) * 33;
@@ -32,9 +39,11 @@ function asphalt() {
   }
   ctx.putImageData(pixels, 0, 0);
   ctx.fillStyle = 'rgba(241,244,246,0.90)';
-  for (const sign of [-1, 1]) {
-    ctx.fillRect(700 + sign * laneWidth * 50 - 7.5, 0, 15, 440);
-    ctx.fillRect(700 + sign * laneWidth * 150 - 8, 0, 16, 1200);
+  for (let i = 0; i <= laneCount; i++) {
+    const x = (shoulder + i * laneWidth) * scale;
+    const edge = i === 0 || i === laneCount;
+    const width = (edge ? 0.16 : 0.15) * scale;
+    ctx.fillRect(x - width / 2, 0, width, edge ? canvas.height : 4.4 * scale);
   }
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
@@ -56,16 +65,17 @@ export function buildHighway(scene) {
   // One instanced draw for both guardrails, their supports and reflectors.
   const parts = [];
   for (const side of [-1, 1]) {
-    const beam = (x, y, z, w, h, d, color) => parts.push([side * x, y, z, w, h, d, color]);
-    beam(7.08, 0.14, -232, 0.35, 0.32, 496, 0x676b70);
-    beam(7.04, 0.63, -232, 0.13, 0.27, 496, 0x595c61);
-    beam(7.02, 0.775, -232, 0.17, 0.035, 496, 0xb9bdc3);
-    beam(7.02, 0.51, -232, 0.17, 0.04, 496, 0x858990);
+    const beam = (offset, y, z, w, h, d, color) =>
+      parts.push([side * (halfWidth + offset), y, z, w, h, d, color]);
+    beam(0.08, 0.14, -232, 0.35, 0.32, 496, 0x676b70);
+    beam(0.04, 0.63, -232, 0.13, 0.27, 496, 0x595c61);
+    beam(0.02, 0.775, -232, 0.17, 0.035, 496, 0xb9bdc3);
+    beam(0.02, 0.51, -232, 0.17, 0.04, 496, 0x858990);
     for (let z = 12; z > -475; z -= 4) {
-      beam(7.15, 0.59, z, 0.12, 0.61, 0.16, 0x414549);
+      beam(0.15, 0.59, z, 0.12, 0.61, 0.16, 0x414549);
       if (z % period === 0) {
-        beam(7.12, 0.99, z, 0.13, 0.42, 0.1, 0x303337);
-        beam(7.12, 1.095, z + 0.055, 0.12, 0.13, 0.016, 0xffffff);
+        beam(0.12, 0.99, z, 0.13, 0.42, 0.1, 0x303337);
+        beam(0.12, 1.095, z + 0.055, 0.12, 0.13, 0.016, 0xffffff);
       }
     }
   }
