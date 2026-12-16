@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hesination · AMG GT Black Series</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/src/hud.css">
+    <style>
+      :root { color-scheme: dark; background: #111316; color: #dedfe3; }
+      body { margin: 0; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100dvh; }
+      #status { position: fixed; top: 50%; width: 100%; text-align: center;
+                font: 500 12px/1.6 system-ui,sans-serif; letter-spacing: .13em; }
+    </style>
+  </head>
+  <body>
+    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute. R to restart after a crash."></canvas>
+    <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
+    <section id="hud" hidden aria-label="Drive">
+      <div class="points">
+        <div id="reward" hidden></div>
+        <div class="label">Score</div>
+        <div class="row"><span id="score">0</span><span id="combo" hidden></span></div>
+        <div id="timer" hidden><div id="remaining"></div></div>
+      </div>
+      <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
+      <div id="crash" hidden role="status">
+        <strong>Crash</strong>
+        <div class="label"><kbd>R</kbd> Restart</div>
+      </div>
+    </section>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

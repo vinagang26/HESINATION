@@ -1,0 +1,148 @@
+export const handling = {
+  // Straight-line performance. Times are in seconds, where smaller = quicker.
+  topSpeedKmh: 285,
+  launchAcceleration: 9.4,  // m/s² of launch thrust
+  powerPerTon: 298,         // kW/t at the wheels. Affects high-speed pull.
+  rollingResistance: 0.38,  // m/s², plus aerodynamic drag derived from top speed
+  engineBraking: 0.65,      // extra m/s² when off the throttle
+  brakeDeceleration: 10.6,  // m/s² in addition to drag
+  throttleTime: 0.09,
+  liftTime: 0.035,          // response when you release W
+  brakeTime: 0.055,
+
+  // Steering. Raise lateralSpeed for quicker lane changes.
+  lateralSpeed: 6.5,       // m/s before speed-dependent limits
+  highSpeedFade: 0.20,     // fraction of lateral speed removed at top speed (0–1)
+  maxHeadingDeg: 18,       // low-speed limit on how far the car can turn
+  turnInTime: 0.12,        // seconds for steering input to build
+  returnTime: 0.065,       // seconds to unwind on release or reversal
+  lateralTime: 0.075,         // seconds of lag between steering and lateral motion
+  lateralAccel: 19,        // m/s² limit on changes of lateral speed
+  edgeCushion: 1.45,       // metres to ease off before a guardrail
+
+  // Visible steering and suspension travel.
+  wheelLockDeg: 27,        // maximum front-wheel angle at rest
+  rollDeg: 2.15,            // maximum body lean to either side
+  pitchDeg: 1.4,          // nose lift or dive under acceleration or braking
+  suspensionTime: 0.11,   // seconds for the body to settle toward its new angle
+};
+
+// Save this file with the dev server running to tune the current drive in place.
+// All distances are metres. All response times are seconds (smaller = snappier).
+export const camera = {
+  distance: 6.25,        // behind the centre of the car
+  height: 2.14,          // above the road
+  tiltDeg: 8.3,          // positive looks down
+  fov: 55,               // vertical field of view, in degrees
+  fovAtSpeed: 78,        // at top speed
+  pullBack: 0.22,        // extra distance at top speed
+  rise: 0.14,            // extra height at top speed
+  speedTime: 0.35,       // smooths changes in FOV, distance and height
+  followTime: 0.11,      // lateral camera lag when steering
+  aimTime: 0.16,         // smoothing for pan and bank
+  panDeg: 1.55,          // look into a lane change
+  bankDeg: 0.42,         // camera roll during a lane change
+
+  // Longitudinal camera motion. Positive distances are magnitudes.
+  throttleBack: 0.32,    // extra metres behind the car at full throttle
+  brakeIn: 0.40,         // metres closer when braking
+  surgeTime: 0.17,       // response time of the camera mount
+  brakeFov: 4.2,         // degrees removed under full braking
+  brakeFadeKmh: 38,      // ease brake effects out below this speed
+  kickFov: 4.5,          // peak extra degrees on hard acceleration
+  kickStart: 3.5,        // acceleration in m/s² where the kick begins
+  kickFull: 8,           // m/s² for full effect
+  kickAttack: 0.065,     // seconds to open up
+  kickDecay: 0.58,       // seconds to settle back toward speed-based FOV
+};
+
+export const wind = {
+  startKmh: 180,         // streaks and shake fade in above this speed
+  shake: 0.014,          // peak camera offset in metres at top speed
+  shakeHz: 11,
+  // A pair of overlaid waves per axis. Set shake to 0 to disable both.
+  shakeX: [0.61, 1, 1.73],  // first wave weight, frequency ratios
+  shakeY: [0.73, 1.27, 2.11],
+  count: 36,             // peripheral streaks, 0 disables
+  opacity: 0.16,         // peak brightness at top speed
+  color: 0xe2efff,
+  width: 0.0015,         // fraction of screen height
+  length: 0.115,         // fraction of screen width
+  innerEdge: 0.40,       // 0 = vanishing point, 1 = edge of screen
+  outerEdge: 1.28,       // recycle when the tail is off screen
+  cycleMetres: 20,       // distance for one streak to cross the periphery
+  spread: 0.86,          // vertical spread as fraction of screen height
+};
+
+export const sound = {
+  master: 0.48,          // linear gain for the whole mix
+  fadeTime: 0.018,       // seconds for mute and unmute
+  levelTime: 0.045,      // smooths volume and tone changes
+  noiseSeconds: 4,       // length of the stereo air loop
+
+  // Audio-only automatic gearbox. Each entry is km/h at redline.
+  gearSpeedsKmh: [66, 105, 146, 186, 225, 265, 310],
+  upshift: 0.965,        // fraction of current gear's redline
+  downshift: 0.78,       // fraction of lower gear's redline
+  shiftTime: 0.14,       // seconds of reduced load during a shift
+  shiftDrop: 0.52,       // fraction of engine volume removed during shift
+  idleRpm: 900,
+  launchRpm: 2450,       // revs under throttle before road speed takes over
+  redlineRpm: 7200,
+  rpmTime: 0.065,        // pitch response time in seconds
+
+  // Exhaust harmonics in crankshaft order. The fourth is the V8 firing note.
+  harmonics: [0.22, 0.82, 0.15, 1, 0.09, 0.31, 0.08, 0.52,
+              0.05, 0.14, 0.03, 0.30, 0.02, 0.07, 0.02, 0.16],
+  idleLevel: 0.19,
+  revLevel: 0.10,        // extra gain as revs rise
+  throttleLevel: 0.24,   // extra gain under load
+  idleCutoffHz: 280,
+  revCutoffHz: 740,
+  throttleCutoffHz: 1050,
+  rumbleLevel: 0.60,     // filtered combustion noise relative to exhaust
+  rumbleOrder: 3,        // noise resonance in multiples of crank frequency
+  rumbleQ: 0.72,
+  flutterCents: 4,       // small variation in the engine note
+  flutterHz: 6.2,
+
+  windLevel: 0.62,       // wind audio is continuous, independent of streaks
+  windCurve: 2.1,        // higher keeps the wind quieter until high speed
+  windLowHz: 90,         // remove sub-bass
+  windCutoffHz: 620,     // low-speed upper frequency
+  windTopHz: 3200,       // top-speed upper frequency
+};
+
+// Traffic stays in lane. The spacing floor is computed from top speed and
+// laneChangeSeconds, plus space for stagger, speed variation and car lengths.
+export const traffic = {
+  cruiseKmh: 92,
+  lowSpeedRatio: 0.90,    // cap relative to forward speed when starting or slowing
+  firstMetres: 65,
+  laneChangeSeconds: 1.32,
+  extraSpacing: 32,       // random extra distance between groups, metres
+  stagger: 7,             // maximum longitudinal offset within a group
+  drift: 6,               // bounded variation around each car's cruise position
+  doubleChance: 0.48,     // probability of a pair instead of a single vehicle
+  viewDistance: 400,
+};
+
+export const rules = {
+  playerWidth: 2.02,      // body width without mirrors, metres
+  playerLength: 4.60,
+  sideInset: 0.10,        // forgiveness on each car's side, metres
+  endInset: 0.18,         // forgiveness at each bumper, metres
+  nearGap: 1.0,           // maximum visible side clearance, metres
+  minPassKmh: 15,         // minimum closing speed for a near miss
+  comboSeconds: 4.8,
+  points: 100,            // multiplied by the current chain
+  popupSeconds: 1.25,
+  freezeSeconds: 0.60,
+};
+
+export const lights = {
+  running: 1.6,           // AMG rear LED emissive strength
+  braking: 13,
+  lensGlow: 1.0,
+  lensOpacityBoost: 0.47,
+};

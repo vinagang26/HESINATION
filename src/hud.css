@@ -1,0 +1,65 @@
+#hud {
+  --unit: clamp(12px, 1.35vw, 21px);
+  --inset: max(22px, 3.3vw);
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  color: white;
+  font: 700 var(--unit)/1 "Helvetica Neue", Arial, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 10px #0008;
+  background: linear-gradient(transparent 76%, #0007);
+}
+.label, #reward {
+  font-size: 0.7em;
+  text-transform: uppercase;
+  letter-spacing: 0.17em;
+}
+.points, .speed {
+  position: absolute;
+  bottom: max(28px, 5vh);
+}
+.points { left: var(--inset); }
+.points .label { color: #ffffffbf; }
+.row, .speed { display: flex; align-items: baseline; gap: 0.65em; }
+.row { margin-top: 0.26em; }
+#score, #speed, #combo, #crash strong {
+  display: block;
+  font-weight: 800;
+  transform: skewX(-9deg);
+  letter-spacing: -0.055em;
+}
+#score { font-size: 2.2em; }
+#combo { font-size: 1.3em; letter-spacing: -0.025em; }
+#combo[hidden] { display: none; }
+#timer {
+  background: #fff4;
+  height: 2px;
+  position: absolute;
+  top: calc(100% + 0.42em);
+  width: max(100%, 7em);
+}
+#remaining { background: white; height: 100%; transform-origin: left; }
+#reward { position: absolute; bottom: calc(100% + 1.25em); white-space: nowrap; }
+.speed { right: var(--inset); }
+#speed { font-size: 3.8em; line-height: 0.84; }
+#crash {
+  position: absolute;
+  top: 9%;
+  width: 100%;
+  text-align: center;
+  text-transform: uppercase;
+}
+#crash strong { font-size: 2.85em; margin-bottom: 0.45em; }
+kbd {
+  font: inherit;
+  display: inline-block;
+  padding: 0.35em 0.46em;
+  margin-right: 0.5em;
+  border-radius: 0.25em;
+  color: #17191c;
+  background: #fff;
+  text-shadow: none;
+  letter-spacing: 0;
+}
