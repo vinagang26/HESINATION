@@ -15,7 +15,7 @@
     </style>
   </head>
   <body>
-    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines. 1, 2 and 3 select Easy, Medium and Hard. 0 restores automatic sections. R to restart after a crash."></canvas>
+    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
     <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
     <section id="hud" hidden aria-label="Drive">
       <div class="section label">
@@ -28,6 +28,26 @@
         <div class="row"><span id="score">0</span><span id="combo" hidden></span></div>
         <div id="timer" hidden><div id="remaining"></div></div>
       </div>
+      <aside class="controls" aria-label="Keyboard controls">
+        <div class="modes">
+          <span data-mode="auto"><kbd>0</kbd>Auto</span>
+          <span data-mode="easy"><kbd>1</kbd>Easy</span>
+          <span data-mode="medium"><kbd>2</kbd>Medium</span>
+          <span data-mode="hard"><kbd>3</kbd>Hard</span>
+          <span data-mode="mix"><kbd>4</kbd>Mix</span>
+        </div>
+        <div>
+          <span><kbd>W</kbd>Gas</span>
+          <span><kbd>S</kbd>Brake</span>
+          <span><kbd>A</kbd><kbd>D</kbd>Steer</span>
+          <span><kbd>R</kbd>Restart</span>
+        </div>
+        <div>
+          <span><kbd>L</kbd>Routes</span>
+          <span><kbd>P</kbd>Pattern</span>
+          <span><kbd>M</kbd>Mute</span>
+        </div>
+      </aside>
       <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
       <div id="crash" hidden role="status">
         <strong>Crash</strong>

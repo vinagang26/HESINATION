@@ -66,9 +66,9 @@ async function start() {
   restart();
   window.addEventListener('keydown', event => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-    const choice = /^(?:Digit|Numpad)([0-3])$/.exec(event.code);
+    const choice = /^(?:Digit|Numpad)([0-4])$/.exec(event.code);
     if (choice) {
-      forced = [null, 'easy', 'medium', 'hard'][Number(choice[1])];
+      forced = [null, 'easy', 'medium', 'hard', 'mix'][Number(choice[1])];
       if (!run.hit && forced !== run.clock.forced) run.force(forced, drive);
     }
     if (event.code === 'KeyL') line.visible = !line.visible;

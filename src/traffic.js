@@ -1,6 +1,6 @@
 import { handling, traffic, rules } from './config.js';
 import { fork, rollingDrive, sampleHz } from './path.js';
-import { Sections } from './sections.js';
+import { between, Sections } from './sections.js';
 import { joinBuffer, scatter, types } from './scatter.js';
 
 const longest = Math.max(...types.map(t => t.length));
@@ -30,7 +30,10 @@ export class Traffic {
     this.force(forced, player);
   }
 
-  get section() { return this.clock.at().name; }
+  get section() {
+    if (this.clock.forced === 'mix') return this.forks.find(f => f.end > this.distance)?.profile.name ?? 'mix';
+    return this.clock.at().name;
+  }
   get pattern() { return this.forks.find(f => f.end > this.distance)?.pattern; }
 
   // Manual test selection starts a fresh clear approach, preserving the
@@ -51,29 +54,36 @@ export class Traffic {
       const arrival = prev ? prev.arrival + prev.seconds : this.clock.time;
       const offset = Math.max(0, arrival - this.clock.time);
       const lead = prev ? 0 : traffic.approachSeconds;
-      const profile = this.clock.at(offset + lead + 0.02);
+      const profile = this.clock.forced === 'mix'
+        ? this.clock.shuffle(this.random, prev?.profile.name)
+        : this.clock.at(offset + lead + 0.02);
       // Divide the remaining real seconds between whole forks so no timer
       // boundary can cut off a branch. Ease the density at the boundaries.
-      let duration = profile.forkSeconds;
+      let duration = profile.forkSeconds * between(profile.timing, this.random);
       if (!this.clock.forced) {
         const left = profile.remaining + 0.02;
         const count = Math.max(1, Math.round(left / duration));
-        if (left >= duration * 0.75) duration = left / count;
+        if (count === 1 && left > profile.forkSeconds * 0.85) duration = left;
+        if (count > 1) duration = Math.min(duration, left - profile.forkSeconds * 0.84);
         const blend = this.clock.at(offset + lead + duration * 0.25);
         profile.density = (profile.density + blend.density) / 2;
         profile.margin = (profile.margin + blend.margin) / 2;
       }
       let plan;
-      for (let i = 0; i < 16; i++) {
+      // On a busy road compare several feasible plans. Do not close off
+      // the shoulders to force a particular braking manoeuvre.
+      let best = Infinity, choices = 0;
+      for (let i = 0; i < 100; i++) {
         const candidate = fork(this.random, driver, start, profile, lead, duration);
-        if (scatter(this.random, prev, candidate, prev ? start - joinBuffer : start + traffic.firstMetres)) {
-          plan = candidate;
-          // A different pair of bends can eliminate a full-speed bypass
-          // that rearranging cars around the same paths could not.
-          if (!prev || !profile.brakeEvery || candidate.constrained || i >= 3) break;
-          continue;
+        if (candidate && scatter(this.random, prev, candidate, prev ? start - joinBuffer : start + traffic.firstMetres)) {
+          if (candidate.cost < best) {
+            best = candidate.cost;
+            plan = candidate;
+          }
+          if (++choices >= (profile.name === 'hard' ? 5 : 1) || best <= 0) break;
+        } else if (!plan && i % 8 === 7) {
+          duration += 0.35;
         }
-        duration += 0.2;
       }
       if (!plan) throw new Error('Could not separate traffic routes');
       plan.arrival = arrival;

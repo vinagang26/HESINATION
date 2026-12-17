@@ -37,6 +37,13 @@ export class Sections {
     while (this.events.length > 2 && this.events[1].end <= this.time) this.events.shift();
   }
 
+  shuffle(random, previous) {
+    const choices = traffic.order.filter(name =>
+      name !== previous && !(previous === 'easy' && name === 'hard'));
+    const name = choices[Math.floor(random() * choices.length)];
+    return { name, ...traffic.sections[name] };
+  }
+
   at(offset = 0) {
     const time = this.time + offset;
     while (time >= this.events.at(-1).end) this.extend();

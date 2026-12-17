@@ -128,22 +128,22 @@ export const traffic = {
   order: ['easy', 'medium', 'hard'],
   hardInterval: [30, 60],  // seconds between starts
   // Durations and brake intervals in seconds, density per 100 m, clearances
-  // and lateral targets in metres. Speed targets are relative to traffic.
+  // in metres. The timing range varies the length of each decision. Speed targets are relative to traffic.
   sections: {
     easy: {
-      duration: [10, 15], density: 10, routes: 3, margin: 1,
+      duration: [10, 15], density: 6, routes: 3, margin: 1,
       forkSeconds: 5.6, brakeEvery: 0, approachKmh: 105,
-      entryOffset: 2.8, spread: [6.35, 6.6], merge: [2.4, 3.2],
+      timing: [0.87, 1.2],
     },
     medium: {
-      duration: [20, 30], density: 20, routes: 2, margin: 0.6,
+      duration: [20, 30], density: 15, routes: 2, margin: 0.6,
       forkSeconds: 5, brakeEvery: 5, approachKmh: 26,
-      entryOffset: 2.8, spread: [5.2, 5.6], merge: [0.15, 0.6],
+      timing: [0.76, 1.24],
     },
     hard: {
       duration: [8, 12], density: 30, routes: 2, margin: 0.4,
       forkSeconds: 4, brakeEvery: 2, approachKmh: 24,
-      entryOffset: 4.2, spread: [4.5, 4.85], merge: [0.03, 0.32],
+      timing: [0.78, 1.22],
     },
   },
 };

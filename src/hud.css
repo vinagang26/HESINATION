@@ -65,3 +65,42 @@ kbd {
   text-shadow: none;
   letter-spacing: 0;
 }
+
+.controls {
+  position: absolute;
+  bottom: calc(max(28px, 5vh) + 4.5em);
+  right: var(--inset);
+  padding: 0.7em;
+  border-radius: 0.55em;
+  background: #10151db8;
+}
+.controls > div {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.55em 1em;
+  font-size: clamp(11px, 0.82vw, 15px);
+  font-weight: 600;
+}
+.controls .modes {
+  border-bottom: 1px solid #ffffff36;
+  padding-bottom: 0.7em;
+}
+.controls > div + div { margin-top: 0.65em; }
+.controls kbd {
+  background: #ffffff19;
+  color: inherit;
+  border: 1px solid #ffffff60;
+  border-radius: 0.28em;
+  min-width: 1em;
+  padding: 0.26em;
+  margin-right: 0.4em;
+  text-align: center;
+}
+.controls .selected { color: #73ffe1; }
+.controls .selected kbd { background: #73ffe1; border-color: transparent; color: #10151d; }
+@media (max-width: 620px), (max-height: 520px) {
+  .controls { max-width: 52vw; padding: 0.45em; }
+  .controls > div { font-size: 10px; gap: 0.4em 0.7em; }
+  .controls > div + div { margin-top: 0.4em; }
+}

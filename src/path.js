@@ -1,10 +1,10 @@
 import { Drive } from './drive.js';
 import { handling, startSpeedKmh, traffic, rules } from './config.js';
 import { lateralLimit, laneCenters, startLane } from './highway.js';
-import { between } from './sections.js';
 
 export const sampleHz = 40;
 const sign = x => x < 0 ? -1 : 1;
+const travel = (a, b) => Math.abs(b - a) / 5 + 0.36;
 
 export function rollingDrive() {
   const drive = new Drive(handling, lateralLimit);
@@ -21,12 +21,17 @@ class Route {
     this.at = at;
     this.points = [];
     this.brakeTo = 0;
+    this.brakes = [];
   }
 
   hold(target, until) {
     const d = this.drive;
     let dir = sign(target - d.x);
     while (this.points.length < Math.round(until * sampleHz)) {
+      if (this.points.length === this.brakes[0]) {
+        this.brakes.shift();
+        this.brakeTo = this.speed;
+      }
       if (d.speed * 3.6 <= this.brakeTo) this.brakeTo = 0;
       if (dir * (target - d.x) < 0.85) dir = 0;
       const input = { gas: true, left: dir < 0, right: dir > 0, brake: this.brakeTo > 0 };
@@ -39,29 +44,63 @@ class Route {
   }
 }
 
+// Pick separate waypoints across the pavement. The only shared position is
+// the next junction. Either route can lead to any choice beyond it.
+const edge = lateralLimit - 0.93;
+const across = random => (2 * random() - 1) * edge;
+const outside = random => (random() < 0.5 ? -1 : 1) * (edge - random() * 1.65);
+
+function waypoints(random, profile) {
+  if (profile.routes === 3) {
+    // The middle car can clear the left and right dividers at different times.
+    return [-edge + random() * 0.65, across(random) * 0.10, edge - random() * 0.65];
+  }
+  // Bias some waypoints outwards to counter the extra time needed to
+  // cross the road, which otherwise favours short moves in the middle.
+  const gap = 4.6 + 2 * profile.margin;
+  for (let i = 0; i < 24; i++) {
+    const a = outside(random), b = random() < 0.54 ? outside(random) : across(random);
+    if (Math.abs(a - b) > gap) return [Math.min(a, b), Math.max(a, b)];
+  }
+  return [-edge + random() * 2, edge - random() * 2];
+}
+
 export function fork(random, player, start, profile, lead, duration) {
-  const { routes, brakeEvery, approachKmh } = profile;
-  const spread = between(profile.spread, random);
-  const side = -sign(player.x);
-  const merge = side * between(profile.merge, random);
-  const center = routes === 3 || lead ? 0 : Math.max(-1, Math.min(1,
-    (player.x + merge) / 2 + (random() - 0.5) * 0.55));
-  const targets = Array.from({ length: routes }, (_, i) =>
-    center + spread * (2 * i / (routes - 1) - 1));
-  const speed = traffic.cruiseKmh + approachKmh + random() * traffic.speedVariationKmh;
-  const half = duration * (0.47 + random() * 0.06);
-  const paths = targets.map(target => {
+  const targets = waypoints(random, profile);
+  const merge = random() < 0.83 ? outside(random) : across(random);
+  const speed = traffic.cruiseKmh + profile.approachKmh + random() * traffic.speedVariationKmh;
+  const paths = [];
+  for (const target of targets) {
     const path = new Route(player, start);
     path.hold(0, lead);
-    if (brakeEvery) path.brakeTo = speed;
-    path.hold(path.drive.x, lead + (brakeEvery ? 0.1 : 0));
-    path.hold(target, lead + half);
-    if (brakeEvery && brakeEvery < duration * 0.75) path.brakeTo = speed;
+    path.speed = speed;
+    if (profile.brakeEvery) {
+      path.brakes.push(path.points.length);
+      if (profile.brakeEvery * 1.5 < profile.forkSeconds) {
+        path.brakes.push(Math.round((lead + duration * 0.5) * sampleHz));
+      }
+    }
+    // Budget time to unwind at both ends. Stagger departures and let a
+    // branch take a dogleg when there is time for an extra steering hold.
+    const x = path.drive.x;
+    const slack = duration - travel(x, target) - travel(target, merge);
+    if (slack < 0.06) return null;
+    const delay = random() * Math.min(0.85, slack * 0.5);
+    const departure = lead + delay;
+    const turn = departure + travel(x, target) + (slack - delay) * (0.24 + random() * 0.7);
+    path.hold(x, departure);
+    const bend = random() < 0.6 ? outside(random) : across(random);
+    if (travel(x, bend) + travel(bend, target) < turn - departure - 0.15) {
+      path.hold(bend, departure + travel(x, bend));
+    }
+    path.hold(target, turn);
     path.hold(merge, lead + duration);
-    return path;
-  });
-  const route = paths[0];
-  return { start, end: route.at, paths, profile, seconds: route.points.length / sampleHz,
-    split: Math.round((lead + half) * sampleHz), center,
-    pattern: routes === 3 ? 'stairs' : spread > 5 ? 'jump' : 'zigzag' };
+    if (Math.abs(path.drive.x - merge) > 0.23) return null;
+    paths.push(path);
+  }
+  // Steering reduces forward travel slightly. Use the average so neither
+  // side accumulates all of the longitudinal error over successive joins.
+  const end = paths.reduce((sum, p) => sum + p.at, 0) / paths.length;
+  return { start, end, paths, profile, seconds: paths[0].points.length / sampleHz,
+    pattern: targets.length === 3 ? 'stairs' : targets[1] - targets[0] > 8 ? 'jump' : 'zigzag' };
 }

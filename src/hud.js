@@ -5,6 +5,8 @@ const speed = byId('speed'), score = byId('score'), combo = byId('combo');
 const timer = byId('timer'), bar = byId('remaining'), reward = byId('reward');
 const crash = byId('crash'), pattern = byId('pattern');
 const section = byId('section');
+const modes = document.querySelectorAll('[data-mode]');
+let selected;
 const points = new Intl.NumberFormat('en-US');
 
 function write(element, value) {
@@ -12,7 +14,13 @@ function write(element, value) {
 }
 
 export function showHUD(drive, run, canRestart) {
-  write(section, run.section + (run.clock.forced ? ' · manual' : ''));
+  const mode = run.clock.forced ?? 'auto';
+  if (mode !== selected) {
+    for (const hint of modes) hint.classList.toggle('selected', hint.dataset.mode === mode);
+    selected = mode;
+  }
+  const suffix = mode === 'auto' ? '' : mode === 'mix' ? ' · mix' : ' · manual';
+  write(section, run.section === 'mix' ? 'mix' : run.section + suffix);
   if (!pattern.hidden) write(pattern, run.pattern ?? '');
   write(speed, String(Math.round(drive.speed * 3.6)));
   write(score, points.format(run.score));

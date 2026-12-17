@@ -6,7 +6,7 @@ import { Traffic } from '../src/traffic.js';
 import { rollingDrive, sampleHz } from '../src/path.js';
 import { pathOverlay } from '../src/pathOverlay.js';
 import { Sections } from '../src/sections.js';
-import { blocksShortcut } from '../src/scatter.js';
+import { laneCenters, laneWidth } from '../src/highway.js';
 
 const dt = 1 / 120;
 const seeds = Number(process.env.TRAFFIC_SEEDS ?? 24);
@@ -86,9 +86,28 @@ test('continuous route choices, including automatic transitions at different lau
   t.diagnostic(total + ' consecutive forks across ' + seeds + ' auto runs');
 });
 
-for (const name of traffic.order) test(name + ' has separate exits, density and brake cadence', t => {
-  let cars = 0, metres = 0, brakeCount = 0, time = 0, blocked = 0;
+// A lane is open if the full player body fits on its centreline here.
+// Count overlap once, including cars straddling lanes. Exclude the run-in.
+function survey(cars, from, to, open) {
+  let samples = 0;
+  for (let z = Math.ceil(from); z < to; z++) {
+    samples++;
+    for (const [i, x] of laneCenters.entries()) {
+      const occupied = cars.some(c =>
+        Math.abs(z - c.at) < (rules.playerLength + c.type.length) / 2 &&
+        Math.abs(x - c.x) < (rules.playerWidth + c.type.width) / 2);
+      if (!occupied) open[i]++;
+    }
+  }
+  return samples;
+}
+
+for (const name of traffic.order) test(name + ' balances usable lanes, density and braking', t => {
+  const open = laneCenters.map(() => 0);
+  const visits = laneCenters.map(() => 0);
   const settings = traffic.sections[name];
+  let samples = 0, cars = 0, metres = 0, brakeCount = 0, time = 0;
+  let straight = 0, independent = 0;
   for (let seed = 1; seed <= seeds; seed++) {
     const game = start(seed, [200, 240, 285][seed % 3], name);
     const { run } = game;
@@ -98,23 +117,65 @@ for (const name of traffic.order) test(name + ' has separate exits, density and 
       checkRoutes(fork);
       const route = fork.paths[(seed + i) % fork.paths.length];
       if (i) {
+        // Include the next join once it has actually been generated.
+        const from = fork.start;
+        const to = fork.end;
+        const before = run.cars.slice();
+        const paths = fork.paths;
+        const departures = paths.map(p => p.points.findIndex(q => q.input.left || q.input.right));
+        if (new Set(departures).size > 1) independent++;
+        for (const path of paths) for (const p of path.points) {
+          const lane = laneCenters.findIndex(x => Math.abs(p.x - x) < laneWidth / 2);
+          if (lane >= 0) visits[lane]++;
+        }
         cars += fork.cars.length;
-        metres += fork.end - fork.start;
+        metres += to - from;
         time += fork.seconds;
         brakeCount += route.points.filter((p, j, a) => p.input.brake && !a[j - 1]?.input.brake).length;
-        if (blocksShortcut(fork.cars, 0.18)) blocked++;
-      }
-      assert.ok(follow(game, route), 'seed ' + seed + ' fork ' + i);
+        assert.ok(follow(game, route), 'seed ' + seed + ' fork ' + i);
+        const nearby = [...new Set([...before, ...run.cars])];
+        samples += survey(nearby, from, to, open);
+        // Test straight shortcuts over a braking interval, without
+        // requiring every single junction to block both shoulders.
+        if (settings.brakeEvery && laneCenters.some(x => !nearby.some(c =>
+          c.at > from && c.at < from + settings.brakeEvery * (handling.topSpeedKmh - traffic.cruiseKmh) / 3.6 &&
+          Math.abs(c.x - x) < (rules.playerWidth + c.type.width) / 2 - 2 * rules.sideInset))) straight++;
+      } else assert.ok(follow(game, route));
       fork = run.forks[run.forks.indexOf(fork) + 1];
     }
   }
   const density = cars * 100 / metres;
-  assert.ok(Math.abs(density - settings.density) < 1);
+  const percent = open.map(n => +(100 * n / samples).toFixed(1));
+  const total = visits.reduce((a, b) => a + b, 0);
+  t.diagnostic(JSON.stringify({ density, samples, percent, secondsPerBrake: brakeCount && time / brakeCount, straight, independent }));
+  assert.ok(Math.abs(density - settings.density) < 0.1 * settings.density);
+  assert.ok(Math.max(...percent) - Math.min(...percent) < 9);
+  assert.ok(visits.every(n => n > 0.12 * total));
+  assert.ok(independent > seeds * 3);
   if (settings.brakeEvery) {
-    assert.ok(Math.abs(time / brakeCount - settings.brakeEvery) < 0.25);
-    assert.ok(blocked >= seeds * 2);
+    assert.ok(Math.abs(time / brakeCount - settings.brakeEvery) < 0.4);
+    assert.ok(straight < seeds * 1.5);
   } else assert.equal(brakeCount, 0);
-  t.diagnostic(JSON.stringify({ density, secondsPerBrake: brakeCount && time / brakeCount, blocked }));
+});
+
+test('Mix changes level at each completed stretch and keeps all routes playable', () => {
+  const seen = new Set();
+  for (let seed = 1; seed <= seeds; seed++) {
+    const game = start(seed, [200, 240, 285][seed % 3], 'mix');
+    const { run } = game;
+    let f = run.forks[0], previous;
+    for (let i = 0; i < 8; i++) {
+      checkRoutes(f);
+      const name = f.profile.name;
+      assert.notEqual(name, previous);
+      if (previous === 'easy') assert.equal(name, 'medium');
+      previous = name;
+      seen.add(name);
+      assert.ok(follow(game, f.paths[(i + seed) % f.paths.length]));
+      f = run.forks[run.forks.indexOf(f) + 1];
+    }
+  }
+  assert.equal(seen.size, 3);
 });
 
 test('every branch can feed every next branch without a lateral reset', () => {

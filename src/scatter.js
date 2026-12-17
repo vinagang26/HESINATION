@@ -1,5 +1,5 @@
-import { handling, traffic, rules } from './config.js';
-import { halfWidth, lateralLimit } from './highway.js';
+import { traffic, rules } from './config.js';
+import { halfWidth, laneCenters } from './highway.js';
 
 // Leave the final metres of each path for the next pass. Cars placed
 // across a join must also clear every outgoing route.
@@ -28,170 +28,111 @@ function crowded(cars, at, x, type) {
   const near = [];
   for (const c of cars) {
     const dz = Math.abs(c.at - at);
-    if (dz < 0.75) return true;
+    if (dz < 0.6) return true;
     // No three silhouettes may overlap at the same longitudinal position.
     if (dz < 4.6) {
       if (near.some(z => Math.abs(c.at - z) < 4.6)) return true;
       near.push(c.at);
     }
-    if (dz < (type.length + c.type.length) / 2 + 1.1 &&
-        Math.abs(c.x - x) < (type.width + c.type.width) / 2 + 0.45) return true;
+    if (dz < (type.length + c.type.length) / 2 + 0.45 &&
+        Math.abs(c.x - x) < (type.width + c.type.width) / 2 + 0.22) return true;
   }
   return false;
 }
 
-// If A must be passed on its right, B must also be passed on its right
-// when even instant full steering cannot reach B's left edge in time.
-// Propagate from rail to rail using deliberately undersized hit boxes.
-export function blocksShortcut(cars, slope) {
-  const side = (rules.playerWidth + Math.min(...types.map(t => t.width))) / 2
-    - 2 * rules.sideInset - 0.17;
-  const length = rules.playerLength + Math.min(...types.map(t => t.length))
-    - 4 * rules.endInset - 0.32;
-  const stack = cars.filter(c => c.x < -lateralLimit + side);
-  const seen = new Set(stack);
-  while (stack.length) {
-    const a = stack.pop();
-    if (a.x > lateralLimit - side) return true;
-    for (const b of cars) {
-      if (seen.has(b)) continue;
-      const free = Math.max(0, Math.abs(b.at - a.at) - length);
-      if (b.x - a.x + slope * free < 2 * side) {
-        stack.push(b);
-        seen.add(b);
-      }
-    }
-  }
-  return false;
-}
-
+// Rank a few random sites by how much of each lane is already occupied.
+// No side of the road needs a wall, and unused space can stay empty.
 export function scatter(random, previous, fork, start) {
-  const { profile, paths, split } = fork;
+  const { profile, paths } = fork;
   const end = fork.end - joinBuffer;
-  const tail = previous?.cars.filter(c => c.at > start - 6) ?? [];
+  const local = previous?.cars.filter(c => c.at > start - 6) ?? [];
   const count = Math.round((end - start) * profile.density / 100);
   const limit = halfWidth - 1.45;
-  const top = handling.topSpeedKmh / 3.6;
-  const lateral = handling.lateralSpeed * (1 - handling.highSpeedFade);
-  const slope = lateral / (Math.sqrt(top ** 2 - lateral ** 2) - traffic.cruiseKmh / 3.6);
-  const peak = paths[0].points[split - 1].at;
-  const margin = profile.margin;
-  let local;
-
-  function spans(at) {
-    if (at < fork.start && previous) return previous.paths.map(p =>
-      bounds(p.points, at, previous.profile.margin));
-    return paths.map(path => bounds(path.points, at, margin));
+  const cars = [];
+  const span = (rules.playerWidth + Math.max(...types.map(t => t.width))) / 2;
+  // Keep a short, decaying history so one long clump does not push
+  // traffic into the same lane at the next few choices.
+  const load = laneCenters.map((_, i) => (previous?.load[i] ?? 0) * 0.7);
+  function account(car) {
+    for (let i = 0; i < load.length; i++) {
+      if (Math.abs(laneCenters[i] - car.x) < (rules.playerWidth + car.type.width) / 2) load[i]++;
+    }
   }
 
-  function place(at, x, divider = false) {
-    if (at < start || at >= end || !Number.isFinite(x) || Math.abs(x) > limit) return;
-    const type = types[Math.floor(random() * types.length)];
-    if (crowded(local, at, x, type)) return;
-    for (const path of paths) {
-      const [a, b] = bounds(path.points, at, margin);
-      if (x > a && x < b) return;
+
+  function site(at) {
+    const spans = paths.map(p => bounds(p.points, at, profile.margin));
+    if (previous && at < fork.start + 6) {
+      for (const p of previous.paths) spans.push(bounds(p.points, at, previous.profile.margin));
     }
-    if (at < fork.start + 6 && previous) {
-      for (const path of previous.paths) {
-        const [a, b] = bounds(path.points, at, previous.profile.margin);
-        if (x > a && x < b) return;
-      }
-    }
+    return { at, spans };
+  }
+
+  function available({ at, spans }, x, type) {
+    return Math.abs(x) <= limit && spans.every(([a, b]) => x <= a || x >= b)
+      && !crowded(local, at, x, type);
+  }
+
+  function add(at, x, type, divider) {
     const car = { type, at, x, divider, closest: Infinity, passed: false, paint: random() };
     local.push(car);
-    return car;
+    cars.push(car);
+    account(car);
   }
 
-  // A fork only counts when each adjacent pair passes a physical car on
-  // opposite sides. Find room for its full length on both trajectories.
-  function divide(i) {
-    let best, width = -Infinity;
-    for (let at = Math.max(start, peak - 8); at < Math.min(end, peak + 6); at += 0.4) {
-      const ranges = spans(at);
-      const lo = ranges[i][1], hi = ranges[i + 1][0];
-      if (hi < lo || local.some(c => Math.abs(c.at - at) < 0.85)) continue;
-      const score = hi - lo + random() * 0.24;
-      if (score > width) {
-        width = score;
-        best = { at, lo, hi };
-      }
+  // Search along both trajectories. The widest gap between one pair may
+  // happen well before the next pair has even separated.
+  for (let i = 1; i < paths.length; i++) {
+    const type = types[Math.floor(random() * types.length)];
+    let best;
+    for (let at = Math.max(fork.start, start) + random(); at < end; at += 0.6) {
+      const s = site(at);
+      const lo = s.spans[i - 1][1], hi = s.spans[i][0];
+      if (hi < lo || !Number.isFinite(hi - lo)) continue;
+      const x = lo + random() * (hi - lo);
+      const score = random() + Math.min(hi - lo, 2) * 0.12;
+      if ((!best || score > best.score) && available(s, x, type)) best = { at, x, score };
     }
     if (!best) return false;
-    const { at, lo, hi } = best;
-    if (paths.length === 2) {
-      if (hi - lo > 4.6) {
-        const pivot = at - 1.5;
-        const l = spans(pivot)[0][1], r = spans(pivot + 1)[1][0];
-        if (r - l > 4.6 && place(pivot, l, true) && place(pivot + 1, r, true)) {
-          return place(pivot + 5.2, (r + l) / 2, true);
+    add(best.at, best.x, type, true);
+  }
+
+  // Subtract the swept bodies from the road at irregular distances.
+  // Sample vacancies first, then select only up to the density budget.
+  const sites = [];
+  for (let at = start + random(); at < end; at += 0.27 + 0.25 * random()) {
+    const s = site(at);
+    const intervals = s.spans.filter(([lo, hi]) => lo < hi).sort((a, b) => a[0] - b[0]);
+    let left = -limit;
+    for (const [a, b] of [...intervals, [limit, limit]]) {
+      if (left < a) {
+        const right = Math.min(a, limit);
+        if (right > left) {
+          const x = left + random() * (right - left);
+          const lane = laneCenters.findIndex(center => Math.abs(center - x) < span);
+          if (lane >= 0) sites.push({ at, x, lane, priority: random() });
         }
       }
-
-      const direction = random() < 0.5 ? -1 : 1;
-      for (let d = 0.9; d < 2; d += 0.25) {
-        const other = spans(at + d);
-        const left = Math.max(direction > 0 ? lo : other[i][1], fork.center - 1.47);
-        const right = Math.min(direction > 0 ? other[i + 1][0] : hi, fork.center + 1.47);
-        if (right - left < 2.3 || other[i][1] > right || other[i + 1][0] < left) continue;
-        if (place(at, direction > 0 ? left : right, true)) {
-          return place(at + d, direction > 0 ? right : left, true);
-        }
+      left = Math.max(left, b);
+    }
+  }
+  while (cars.length < count) {
+    const type = types[Math.floor(random() * types.length)];
+    let best, score = Infinity;
+    for (const c of sites) {
+      const next = load[c.lane] + c.priority * traffic.chaos;
+      if (next < score && !crowded(local, c.at, c.x, type)) {
+        best = c;
+        score = next;
       }
     }
-    return place(at, (lo + hi) / 2, true);
+    if (!best) break;
+    add(best.at, best.x, type, false);
   }
-
-  // Pin the inside edges before growing the clumps toward the shoulders.
-  // This keeps a route around each side of the divider while closing off
-  // the straight shortcut through the centre at the join.
-  function inside(side) {
-    for (let i = 0; i < 16; i++) {
-      const at = fork.start - profile.entryOffset + random() * 2.7;
-      const ranges = spans(at);
-      if (at < fork.start) ranges.push(...paths.map(p => bounds(p.points, at, margin)));
-      const edge = side < 0 ? Math.min(...ranges.map(r => r[0])) : Math.max(...ranges.map(r => r[1]));
-      const car = place(at, edge);
-      if (car) return car;
-    }
-  }
-
-  function bunch(side, last) {
-    for (let i = 0; last && side * last.x < lateralLimit - 1.5 && i < 40; i++) {
-      const dz = i < 10 && side * last.x < 4 ? -4.6 - random() * 1.2 :
-        (random() < 0.4 ? -1 : 1) * (1.5 + random() * 5.6);
-      const x = side * Math.min(6.25 + random(), side * last.x + 2.35 + random() * 0.6);
-      last = place(last.at + dz, x) ?? last;
-    }
-  }
-
-  let best = [];
-  for (let trial = 0; trial < 12; trial++) {
-    local = tail.slice();
-    for (let i = 0; i < paths.length - 1; i++) if (!divide(i)) return false;
-    if (previous) {
-      const left = inside(-1), right = inside(1);
-      bunch(-1, left);
-      bunch(1, right);
-    }
-    for (let i = 0; i < count * 24 && local.length < tail.length + count; i++) {
-      const at = start + random() * (end - start);
-      const ranges = spans(at);
-      const index = Math.floor(random() * (ranges.length + 1));
-      const lo = index === 0 ? -limit : ranges[index - 1][1];
-      const hi = index === ranges.length ? limit : ranges[index][0];
-      if (lo > hi) continue;
-      const t = random() < traffic.chaos ? random() : random() < 0.5 ? 0 : 1;
-      place(at, lo + (hi - lo) * t);
-    }
-    const added = local.slice(tail.length);
-    if (added.length > best.length || (added.length === best.length && blocksShortcut(added, 0.12))) best = added;
-    if (!profile.brakeEvery || !previous || blocksShortcut(added, slope)) {
-      best = added;
-      break;
-    }
-  }
-  fork.cars = best;
-  fork.constrained = blocksShortcut(best, slope);
+  const outer = load[0] + load[3], inner = load[1] + load[2];
+  const imbalance = Math.max(...load) - Math.min(...load);
+  fork.cost = (count - cars.length) * 3 + imbalance + Math.abs(outer + 2 - inner);
+  fork.load = load;
+  fork.cars = cars;
   return true;
 }
