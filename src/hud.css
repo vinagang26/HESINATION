@@ -20,7 +20,8 @@
   position: absolute;
   bottom: max(28px, 5vh);
 }
-#pattern { position: absolute; top: 5vh; left: var(--inset); }
+.section { position: absolute; top: 5vh; left: var(--inset); }
+#pattern { margin-left: 1.2em; color: #fffc; }
 .points { left: var(--inset); }
 .points .label { color: #ffffffbf; }
 .row, .speed { display: flex; align-items: baseline; gap: 0.65em; }

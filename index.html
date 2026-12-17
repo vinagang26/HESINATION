@@ -15,10 +15,13 @@
     </style>
   </head>
   <body>
-    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute, P to toggle the traffic pattern, L to show the driving line. R to restart after a crash."></canvas>
+    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines. 1, 2 and 3 select Easy, Medium and Hard. 0 restores automatic sections. R to restart after a crash."></canvas>
     <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
     <section id="hud" hidden aria-label="Drive">
-      <div id="pattern" class="label" hidden></div>
+      <div class="section label">
+        <span id="section"></span>
+        <span id="pattern" hidden></span>
+      </div>
       <div class="points">
         <div id="reward" hidden></div>
         <div class="label">Score</div>

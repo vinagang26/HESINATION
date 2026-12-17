@@ -17,29 +17,44 @@ bar runs out, your score stays and the next chain starts at ×1.
 
 A collision with traffic freezes the view. After 0.6 seconds, press **R**
 to start a fresh run. **P** toggles the current pattern, including on the
-crash frame. Press **L** to see the planned driving line, even after a crash.
-Mint marks throttle and orange marks braking. The toggles persist across restarts.
+crash frame. **L** shows all planned routes. Follow one colour through a
+fork. Orange marks braking. Pick any colour again where the paths rejoin.
+The overlays and manual selection persist across restarts.
 
-Traffic cruises at 180 km/h. A simulated driver lays out a continuous line
-using the same controls as the player. Stairs split a crossing into two moves,
-zigzags reverse direction and jumps use one long steering hold. Traffic clusters
-around the turns. Leave room to unwind the steering and brake before committing
-to a tight crossing. The line is a replay of one safe route from the rolling
-start. It does not steer for you or adapt to a missed turn.
+### Traffic sections
+
+| Key | Section | Time | Cars per 100 m | Routes | Side clearance | Target rhythm |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Easy | 10–15 s | 10 | 3 | 1 m | Full throttle |
+| 2 | Medium | 20–30 s | 20 | 2 | 0.6 m | Brake about every 5 s |
+| 3 | Hard | 8–12 s | 30 | 2 | 0.4 m | Brake about every 2 s |
+
+The default cycle runs Easy → Medium → Hard → Easy. The timer counts active
+play time even below the 180 km/h flow. Hard starts are 30–60 seconds apart.
+Density and clearance blend around boundaries. Nearby traffic stays in place
+while later forks adapt to changes in arrival time.
+
+**1**, **2** and **3** lock a section for practice. **0** returns to the live
+automatic schedule. Switching modes clears traffic and gives you a fresh
+approach without resetting speed or score. Below traffic speed the next
+pack arrives when you start gaining again.
+
+The planner simulates steering and braking separately for each route. A car
+must separate neighbouring routes. All routes lead back to a shared approach.
+The lines show planned options from that approach. They cannot correct a
+missed turn. Braking frequency is a target, and cutting close may save a lift.
 
 Edit **src/config.js** while the dev server is running. Handling and camera
 adjustments apply live. Reload to regenerate all traffic with new settings.
 
 - `laneCount` sets the highway width. The driving line is tuned for four lanes.
 - `traffic.cruiseKmh` sets the shared NPC speed. Keep it below the rolling start speed.
-- `traffic.density` targets cars per 100 metres. `traffic.chaos` varies the
-  spacing within clumps from 0 to 1.
-- `traffic.pathWidth` reserves a corridor in metres, including the player's
-  2.02 m body. The default 2.68 m leaves at least 0.33 m per side.
-- `traffic.maxFlatOutSeconds` sets the target time between braking points.
-  The generator also checks for shortcuts at speed. Holding W after slowing
-  well below cruising pace can last longer. There is no throttle limiter.
-- `traffic.patternWeights` controls the mix of path shapes.
+- `traffic.sections` contains each duration range, density, margin, route
+  count, time per fork, brake interval and lateral targets. `approachKmh`
+  is the planned speed above traffic after braking.
+- `traffic.hardInterval` controls the range between Hard starts.
+  `traffic.transitionSeconds` controls blending around boundaries.
+- `traffic.chaos` varies placement within the space left by the routes.
 - `rules` sets the collision margins, pass threshold, scoring, combo window and restart delay.
 - `lights` adjusts rear LED and lens intensity.
 
@@ -53,7 +68,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - `sound.master` controls total volume. `sound.windLevel` and `sound.windCurve` shape the rush of air. The simulated gears and RPM affect sound only.
 
 Run `node --test` to check the default traffic settings headlessly with the
-game's steering, braking and collisions.
+game's steering, braking and collisions. Use `TRAFFIC_SEEDS=128 node --test`
+for a larger run.
 
 The [2021 Mercedes-Benz AMG GT Black Series](https://sketchfab.com/3d-models/2021-mercedes-benz-amg-gt-black-series-df992f65277e4865a2531408a6f7c096)
 by Ddiaz Design is supplied under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).

@@ -1,6 +1,7 @@
 import { handling, traffic, rules } from './config.js';
-import { Path } from './path.js';
-import { scatter, types } from './scatter.js';
+import { fork, rollingDrive, sampleHz } from './path.js';
+import { Sections } from './sections.js';
+import { joinBuffer, scatter, types } from './scatter.js';
 
 const longest = Math.max(...types.map(t => t.length));
 
@@ -20,36 +21,97 @@ function touches(drive, other, dx, dz) {
 }
 
 export class Traffic {
-  constructor(random = Math.random) {
+  constructor(random = Math.random, forced = null, player = rollingDrive()) {
     this.random = random;
-    this.cars = [];
-    this.distance = 0;   // relative travel through traffic, can decrease
+    this.clock = new Sections(random, forced);
+    this.distance = 0;
     this.score = this.combo = this.remaining = this.popup = this.award = 0;
     this.hit = null;
-    this.fill();
+    this.force(forced, player);
   }
 
-  get pattern() {
-    return this.path?.points.find(p => p.at >= this.distance)?.pattern;
+  get section() { return this.clock.at().name; }
+  get pattern() { return this.forks.find(f => f.end > this.distance)?.pattern; }
+
+  // Manual test selection starts a fresh clear approach, preserving the
+  // running clock, current car state, score and combo.
+  force(name, player) {
+    this.clock.forced = name;
+    this.cars = [];
+    this.forks = [];
+    if (player.speed * 3.6 > traffic.cruiseKmh) this.fill(player);
   }
 
   fill(player) {
     if (traffic.cruiseKmh >= handling.topSpeedKmh) return;
-    if (!this.path) {
-      this.path = new Path(this.random, this.distance, player);
-      this.frontier = this.distance + traffic.firstMetres;
-    }
-    while (this.frontier < this.distance + traffic.viewDistance) {
-      const section = this.path.extend();
-      scatter(this.path, this.cars, this.frontier, section);
-      this.frontier = section.end;
+    while (!this.forks.length || this.forks.at(-1).end < this.distance + traffic.viewDistance) {
+      const prev = this.forks.at(-1);
+      const start = prev?.end ?? this.distance;
+      const driver = prev?.paths[0].drive ?? player;
+      const arrival = prev ? prev.arrival + prev.seconds : this.clock.time;
+      const offset = Math.max(0, arrival - this.clock.time);
+      const lead = prev ? 0 : traffic.approachSeconds;
+      const profile = this.clock.at(offset + lead + 0.02);
+      // Divide the remaining real seconds between whole forks so no timer
+      // boundary can cut off a branch. Ease the density at the boundaries.
+      let duration = profile.forkSeconds;
+      if (!this.clock.forced) {
+        const left = profile.remaining + 0.02;
+        const count = Math.max(1, Math.round(left / duration));
+        if (left >= duration * 0.75) duration = left / count;
+        const blend = this.clock.at(offset + lead + duration * 0.25);
+        profile.density = (profile.density + blend.density) / 2;
+        profile.margin = (profile.margin + blend.margin) / 2;
+      }
+      let plan;
+      for (let i = 0; i < 16; i++) {
+        const candidate = fork(this.random, driver, start, profile, lead, duration);
+        if (scatter(this.random, prev, candidate, prev ? start - joinBuffer : start + traffic.firstMetres)) {
+          plan = candidate;
+          // A different pair of bends can eliminate a full-speed bypass
+          // that rearranging cars around the same paths could not.
+          if (!prev || !profile.brakeEvery || candidate.constrained || i >= 3) break;
+          continue;
+        }
+        duration += 0.2;
+      }
+      if (!plan) throw new Error('Could not separate traffic routes');
+      plan.arrival = arrival;
+      this.forks.push(plan);
+      this.cars.push(...plan.cars);
     }
     this.cars.sort((a, b) => a.at - b.at);
     for (const car of this.cars) car.ahead = car.at - this.distance;
   }
 
-  step(dt, drive, advance) {
+  // Reforecast uncommitted traffic when braking or accelerating changes
+  // the estimated encounter time. Leave the immediate choice intact.
+  retime() {
+    const current = this.forks.find(f => f.end >= this.distance);
+    if (!current || this.clock.forced) return;
+    const samples = current.paths[0].points;
+    const i = samples.findIndex(p => p.at >= this.distance);
+    if (i < 0) return;
+    const drift = this.clock.time - (current.arrival + i / sampleHz);
+    if (Math.abs(drift) < traffic.retimeSeconds) return;
+    // When a whole section has elapsed while falling behind the pack,
+    // retire it once clear. Never delete a car the driver is negotiating.
+    if (this.cars[0]?.ahead >= traffic.firstMetres && current.profile.name !== this.section) {
+      this.cars.length = this.forks.length = 0;
+      return;
+    }
+    const cut = this.forks.findIndex(f => f.start - joinBuffer > this.distance + traffic.firstMetres);
+    if (cut > 0) {
+      const from = this.forks[cut].start - joinBuffer;
+      this.cars = this.cars.filter(c => c.at < from);
+      this.forks.length = cut;
+    }
+    for (const f of this.forks) f.arrival += drift;
+  }
+
+  step(dt, drive, advance, elapsed = dt) {
     if (this.hit) return;
+    this.clock.advance(elapsed);
     this.remaining = Math.max(0, this.remaining - dt);
     if (!this.remaining) this.combo = 0;
     this.popup = Math.max(0, this.popup - dt);
@@ -83,17 +145,17 @@ export class Traffic {
       }
     }
     while (this.cars.length && this.cars[0].ahead < -14) this.cars.shift();
-    if (this.path) {
-      const points = this.path.points;
-      while (points.length && points[0].at < this.distance - 15) points.shift();
+    while (this.forks.length && this.forks[0].end < this.distance - 14) this.forks.shift();
+    if (this.clock.time >= (this.nextCheck ?? 0)) {
+      this.retime();
+      this.nextCheck = this.clock.time + 0.5;
     }
-    if (closing > 0 && (!this.path || this.frontier < this.distance + traffic.viewDistance)) {
+    if (closing > 0 && (!this.forks.length ||
+        this.forks.at(-1).end < this.distance + traffic.viewDistance)) {
       this.fill(drive);
     } else if (this.cars[0]?.ahead > traffic.viewDistance) {
-      // The pack has driven out of sight. Wait until we're gaining again,
-      // then plan from the player's real position with a new clear approach.
-      this.cars.length = 0;
-      this.path = null;
+      this.cars = [];
+      this.forks = [];
     }
   }
 }

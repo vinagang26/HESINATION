@@ -1,13 +1,13 @@
 import { Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { Wind } from './wind.js';
-import { handling, camera, wind, sound, rules, traffic, lights, laneCount, startSpeedKmh } from './config.js';
+import { handling, camera, wind, sound, rules, traffic, lights, laneCount } from './config.js';
 import { Chase } from './chase.js';
-import { Drive } from './drive.js';
+import { rollingDrive } from './path.js';
 import { keyboard } from './input.js';
 import { loadAMG } from './amg.js';
 import { setupLighting } from './lighting.js';
-import { buildHighway, laneCenters, startLane, lateralLimit } from './highway.js';
+import { buildHighway } from './highway.js';
 import { Traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
 import { pathOverlay } from './pathOverlay.js';
@@ -53,14 +53,12 @@ async function start() {
 
   // Restart only the run state. Keep the GLB, renderer, pooled cars, key
   // listeners and audio graph alive across attempts.
-  let drive, run, last, restartAt;
+  let drive, run, last, restartAt, forced = null;
   function restart() {
     last = undefined;
     restartAt = Infinity;
-    drive = new Drive(handling, lateralLimit);
-    drive.speed = startSpeedKmh / 3.6;
-    drive.x = laneCenters[startLane];
-    run = new Traffic();
+    drive = rollingDrive();
+    run = new Traffic(Math.random, forced, drive);
     chase.reset();
     chase.x = drive.x;
     audio.setCrashed(false);
@@ -68,6 +66,11 @@ async function start() {
   restart();
   window.addEventListener('keydown', event => {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    const choice = /^(?:Digit|Numpad)([0-3])$/.exec(event.code);
+    if (choice) {
+      forced = [null, 'easy', 'medium', 'hard'][Number(choice[1])];
+      if (!run.hit && forced !== run.clock.forced) run.force(forced, drive);
+    }
     if (event.code === 'KeyL') line.visible = !line.visible;
     if (event.code === 'KeyP') {
       const pattern = document.getElementById('pattern');
@@ -79,14 +82,15 @@ async function start() {
 
   function frame(time) {
     if (!run.hit) {
-      const dt = last === undefined ? 0 : Math.max(0, Math.min((time - last) / 1000, 0.08));
+      const elapsed = last === undefined ? 0 : Math.max(0, (time - last) / 1000);
+      const dt = Math.min(elapsed, 0.08);
       last = time;
       // Test every physics substep, stopping at the first overlap.
       const steps = Math.ceil(dt * 120);
       for (let i = 0; i < steps; i++) {
         const before = drive.distance;
         drive.step(dt / steps, input);
-        run.step(dt / steps, drive, drive.distance - before);
+        run.step(dt / steps, drive, drive.distance - before, elapsed / steps);
         if (run.hit) {
           restartAt = performance.now() + rules.freezeSeconds * 1000;
           audio.setCrashed(true);

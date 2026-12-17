@@ -119,12 +119,33 @@ export const startSpeedKmh = 200;
 export const traffic = {
   cruiseKmh: 180,
   firstMetres: 28,
-  density: 30,          // cars per 100 metres
-  chaos: 0.85,          // 0–1, variation in lateral and longitudinal clumping
-  pathWidth: 2.68,      // metres, including player width
-  maxFlatOutSeconds: 5, // target ceiling between braking points at speed
-  patternWeights: { stairs: 3, zigzag: 4, jump: 3 },
   viewDistance: 150,
+  chaos: 0.85,
+  transitionSeconds: 4,
+  approachSeconds: 1.85,
+  retimeSeconds: 1.5,
+  speedVariationKmh: 3,
+  order: ['easy', 'medium', 'hard'],
+  hardInterval: [30, 60],  // seconds between starts
+  // Durations and brake intervals in seconds, density per 100 m, clearances
+  // and lateral targets in metres. Speed targets are relative to traffic.
+  sections: {
+    easy: {
+      duration: [10, 15], density: 10, routes: 3, margin: 1,
+      forkSeconds: 5.6, brakeEvery: 0, approachKmh: 105,
+      entryOffset: 2.8, spread: [6.35, 6.6], merge: [2.4, 3.2],
+    },
+    medium: {
+      duration: [20, 30], density: 20, routes: 2, margin: 0.6,
+      forkSeconds: 5, brakeEvery: 5, approachKmh: 26,
+      entryOffset: 2.8, spread: [5.2, 5.6], merge: [0.15, 0.6],
+    },
+    hard: {
+      duration: [8, 12], density: 30, routes: 2, margin: 0.4,
+      forkSeconds: 4, brakeEvery: 2, approachKmh: 24,
+      entryOffset: 4.2, spread: [4.5, 4.85], merge: [0.03, 0.32],
+    },
+  },
 };
 
 export const rules = {
