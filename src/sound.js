@@ -1,14 +1,31 @@
 import { responseKmh } from './drive.js';
+import { PassBy } from './passBy.js';
 
-// Synthetic V8 and air noise. No audio samples or changes to vehicle physics.
+// Keep the normal mix linear and gently saturate only coincident loud peaks.
+// WaveShaper clamps its input at ±1, so leave room for the summed voices.
+function protectOutput(ctx, master, { softKnee: knee, ceiling }) {
+  const headroom = 4;
+  const range = ceiling - knee;
+  const curve = new Float32Array(4097);
+  for (let i = 0; i < curve.length; i++) {
+    const x = headroom * (2 * i / (curve.length - 1) - 1);
+    const excess = Math.max(0, Math.abs(x) - knee);
+    curve[i] = excess ? Math.sign(x) * (knee + range * Math.tanh(excess / range)) : x;
+  }
+  master.connect(new GainNode(ctx, { gain: 1 / headroom }))
+    .connect(new WaveShaperNode(ctx, { curve })).connect(ctx.destination);
+}
+
 export class DriveSound {
+  sfxLevel = 1;
+
   constructor(tune) {
     this.tune = tune;
     this.gear = 0;
     this.shiftRemaining = 0;
     this.muted = false;
     window.addEventListener('keydown', event => {
-      if (this.paused || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.code === 'KeyM') {
         this.muted = !this.muted;
         this.volume();
@@ -35,16 +52,26 @@ export class DriveSound {
   volume() {
     if (!this.ctx) return;
     const level = this.paused || this.muted || this.crashed || document.hidden ? 0 : this.tune.master;
+    if (!level) this.passes.clear();
     this.master.gain.setTargetAtTime(level, this.ctx.currentTime, this.tune.fadeTime);
+  }
+
+  setSfx(level) {
+    this.sfxLevel = level;
+    if (this.ctx) this.sfx.gain.setTargetAtTime(level, this.ctx.currentTime, this.tune.fadeTime);
   }
 
   start() {
     const ctx = this.ctx = new AudioContext();
     const gain = () => new GainNode(ctx, { gain: 0 });
     this.master = gain();
-    this.master.connect(ctx.destination);
+    protectOutput(ctx, this.master, this.tune);
     this.engine = gain();
     this.engine.connect(this.master);
+    this.sfx = gain();
+    this.sfx.connect(this.master);
+    this.setSfx(this.sfxLevel);
+    this.passes = new PassBy(ctx, this.engine, this.sfx);
     this.note = new OscillatorNode(ctx, { frequency: this.tune.idleRpm / 60 });
     this.tone = new BiquadFilterNode(ctx, { type: 'lowpass' });
     this.note.connect(this.tone).connect(this.engine);
@@ -69,6 +96,7 @@ export class DriveSound {
     const { ctx, tune: t } = this;
     if (!ctx) return;
     this.volume();
+    this.passes.configure(t.passBy);
     const partials = Float32Array.of(0, ...t.harmonics);
     this.note.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials));
     this.flutter.frequency.value = t.flutterHz;

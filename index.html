@@ -5,9 +5,40 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Hesination · AMG GT Black Series</title>
     <link rel="icon" href="data:,">
+    <script>
+      // A file URL cannot load Vite's modules. Check for this game's stylesheet
+      // before handing off to the running project on the launcher's default port.
+      if (location.protocol === 'file:') {
+        document.documentElement.classList.add('local-file');
+        const game = 'http://127.0.0.1:5173/';
+        const probe = document.createElement('link');
+        probe.rel = 'stylesheet';
+        probe.href = game + 'src/hud.css';
+        probe.onload = () => {
+          if (getComputedStyle(document.documentElement).getPropertyValue('--quiet')) {
+            location.replace(game);
+          }
+        };
+        document.head.append(probe);
+      }
+    </script>
+    <style>
+      html.local-file { background: black; color: white; }
+      .local-file body > :not(#launch) { display: none; }
+      .local-file #launch {
+        display: grid;
+        place-items: center;
+        min-height: 100dvh;
+        font: 550 12px/1.55 Inter, sans-serif;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        text-align: center;
+      }
+    </style>
     <link rel="stylesheet" href="/src/hud.css">
   </head>
   <body>
+    <div id="launch" hidden>Double-click play.command in the Hesination folder to start the game.</div>
     <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
     <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
     <section id="hud" hidden aria-label="Drive">
@@ -38,6 +69,9 @@
         <label for="fov">FOV offset</label>
         <output for="fov" id="degrees"></output>
         <input type="range" id="fov" min="-15" max="15" value="0">
+        <label for="sfx">SFX volume</label>
+        <output for="sfx" id="sfx-percent"></output>
+        <input type="range" id="sfx" min="0" max="100" value="100">
         <fieldset>
           <legend>FPS cap</legend>
           <div class="caps">

@@ -9,8 +9,14 @@ reaches 200 in 8.275 seconds and 325 in about 29 seconds.
 Hold **W** to accelerate or **S** to brake. S takes priority. Release both
 to coast. Use **A / D** for continuous steering. Release to straighten
 at the current lateral position. Steering eases off near the guardrails.
-Press **M** to mute or unmute the engine and wind. Audio starts with the
-first driving key or click.
+Press **M** to mute or unmute all sound. Audio starts with the first driving
+key or click. The settings gear opens **SFX volume**, which adjusts close
+passes and engine reflections together. It leaves the engine and wind alone.
+
+When you overtake, the sound peaks as the car centres line up. A gap of
+0.5–1 m gives a soft rush, 0.2–0.5 m a stronger one, and below 0.2 m a rip.
+Passing between cars plays both sides. Below 0.3 m the camera also kicks
+slightly. These cues are independent of the score awarded at bumper clearance.
 
 Pass within one metre of a vehicle at a closing speed of at least 15 km/h
 to earn 100 points when your rear bumper clears it. Another near miss within
@@ -96,6 +102,13 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - The base vertical FOV widens from 55° to 78° at 325 km/h. Tune the acceleration and braking response with `kickFov`, `brakeFov`, `throttleBack` and `brakeIn`.
 - `wind.startKmh` controls the onset of shake and air streaks. `wind.count` controls their density.
 - `sound.master` controls total volume. `sound.windLevel` and `sound.windCurve` shape the rush of air. The simulated gears and RPM affect sound only.
+- `sound.passBy` controls the swish mix, pitch, timing, filtering and reflection.
+  To use a recording, put it in `public/audio/`, set the desired tier's
+  `files` to e.g. `['/audio/car.wav']` and reload. Each file is mixed to mono
+  and peak-normalized on load. For natural-speed recordings try `playbackRate: 1`.
+  Raise `preRoll` and `fadeSeconds` / `fadeMetres` for longer takes.
+- `camera.passKick` scales the brief vertical kick. Setting `wind.shake` to zero
+  disables it along with normal camera vibration.
 
 Run `node scripts/straight.js` to drive each divider and both edges at
 top speed without steering. It reports survival from launch (including

@@ -1,4 +1,6 @@
 import { responseKmh } from './drive.js';
+import { clearance, closingSpeed, passLevel } from './passBy.js';
+import { sound } from './config.js';
 import { MathUtils, PerspectiveCamera } from 'three';
 
 function vibration(phase, [weight, first, second]) {
@@ -25,6 +27,8 @@ export class Chase {
     this.dynamicFov = this.tune.fov;
     this.x = this.pan = this.speedFactor = this.phase = 0;
     this.lastSpeed = this.kick = this.baseline = this.braking = this.surge = 0;
+    this.passPulse = 0;
+    this.kicked = new WeakSet();
   }
 
   resize(aspect) {
@@ -32,7 +36,7 @@ export class Chase {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt, drive) {
+  update(dt, drive, cars = []) {
     const { tune: t, wind, camera: cam } = this;
     const follow = (value, target, time) =>
       time <= 0 ? target : MathUtils.damp(value, target, 1 / time, dt);
@@ -61,6 +65,21 @@ export class Chase {
     const dx = amplitude * vibration(this.phase, wind.shakeX);
     const dy = amplitude * vibration(this.phase, wind.shakeY);
 
+    // Sample the exact crossing within this physics step, even with audio muted.
+    this.passPulse = follow(this.passPulse, 0, t.passDecay);
+    const closing = closingSpeed(drive);
+    if (closing > 0 && wind.shake) {
+      for (const car of cars) {
+        if (car.ahead > 0) break;
+        if (car.ahead <= -closing * dt || this.kicked.has(car)) continue;
+        this.kicked.add(car);
+        const gap = clearance(car, drive, car.ahead / closing);
+        if (gap < t.passGap) {
+          this.passPulse = Math.max(this.passPulse, passLevel(closing, gap, sound.passBy));
+        }
+      }
+    }
+
     const base = MathUtils.lerp(t.fov, t.fovAtSpeed, this.speedFactor);
     cam.far = t.far;
     this.dynamicFov = Math.max(t.fov, base + t.kickFov * kick - t.brakeFov * this.braking);
@@ -68,7 +87,7 @@ export class Chase {
     cam.updateProjectionMatrix();
     cam.position.set(
       this.x + dx,
-      t.height + t.rise * this.speedFactor + dy,
+      t.height + t.rise * this.speedFactor + dy + this.passPulse * wind.shake * t.passKick,
       t.distance + t.pullBack * this.speedFactor + this.surge
     );
     cam.rotation.set(

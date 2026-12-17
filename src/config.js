@@ -59,6 +59,9 @@ export const camera = {
   kickFull: 8,           // m/s² for full effect
   kickAttack: 0.065,     // seconds to open up
   kickDecay: 0.58,       // seconds to settle back toward speed-based FOV
+  passGap: 0.30,         // kick below this side clearance in metres
+  passKick: 1.25,        // vertical impulse in multiples of wind.shake
+  passDecay: 0.055,      // seconds to settle after a close pass
 };
 
 export const wind = {
@@ -79,11 +82,45 @@ export const wind = {
   spread: 0.86,          // vertical spread as fraction of screen height
 };
 
+const swishes = (...ids) => ids.map(id => `/audio/swishes/swish-${id}.wav`);
+
 export const sound = {
   master: 0.48,          // linear gain for the whole mix
+  softKnee: 0.80,        // round off combined peaks above this amplitude
+  ceiling: 0.96,         // leave output headroom even with all voices on one side
   fadeTime: 0.018,       // seconds for mute and unmute
   levelTime: 0.045,      // smooths volume and tone changes
   noiseSeconds: 4,       // length of the stereo air loop
+
+  passBy: {
+    // Replace any list with e.g. ['/audio/car.wav']. Peaks are measured on load.
+    soft: { files: swishes(2, 4, 5, 6, 8), level: 0.68 },
+    mid:  { files: swishes(1, 3, 7, 9), level: 0.86 },
+    rip:  { files: swishes(10, 11, 12, 13), level: 1 },
+    maxGap: 1,           // metres, inclusive
+    midGap: 0.50,        // below this use mid
+    ripGap: 0.20,        // below this use rip
+    quietKmh: 20,        // relative speed
+    fullKmh: 180,
+    quietLevel: 0.015,   // fraction at quietKmh, falling to zero at zero
+    farLevel: 0.38,      // fraction at maxGap
+    level: 0.94,         // peak-normalized swish gain before master
+    playbackRate: 0.65,
+    doppler: 0.085,      // fractional pitch shift either side of the peak
+    pitchFall: 0.045,     // seconds after the peak
+    lowpassHz: 420,       // darkest cutoff
+    brightHz: 2400,       // closest, fastest pass
+    pan: 0.86,
+    reflectionLevel: 0.48, // relative to the live engine
+    reflectionHz: 1650,
+    delay: 0.012,         // seconds
+    preRoll: 0.12,        // maximum audible lead for longer recordings
+    lookAhead: 0.035,     // scheduling margin for the next animation frame
+    fadeMetres: 7,        // distance behind to fade to zero
+    fadeSeconds: 0.18,    // maximum tail at low closing speeds
+    cancelTime: 0.008,    // de-click aborted approaches
+    voices: 6,            // each includes its own engine reflection
+  },
 
   // Audio-only automatic gearbox. Each entry is km/h at redline.
   gearSpeedsKmh: [66, 105, 146, 186, 225, 265, handling.topSpeedKmh / 0.92],

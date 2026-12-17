@@ -68,7 +68,7 @@ async function start() {
   }, offset => {
     chase.setFovOffset(offset);
     dirty = true;
-  });
+  }, level => audio.setSfx(level));
   const input = keyboard(() => options.paused);
 
   // Keep the scene, preferences, listeners and audio graph across attempts.
@@ -89,7 +89,10 @@ async function start() {
     const choice = /^(?:Digit|Numpad)([0-4])$/.exec(event.code);
     if (choice) {
       forced = [null, 'easy', 'medium', 'hard', 'mix'][Number(choice[1])];
-      if (!run.hit && forced !== run.clock.forced) run.force(forced, drive);
+      if (!run.hit && forced !== run.clock.forced) {
+        audio.passes?.clear();
+        run.force(forced, drive);
+      }
     }
     if (event.code === 'KeyF') toggleStats();
     if (event.code === 'KeyL') line.visible = !line.visible;
@@ -108,7 +111,7 @@ async function start() {
     const before = drive.distance;
     drive.step(dt, input.state);
     run.step(dt, drive, drive.distance - before, elapsed);
-    chase.update(dt, drive);
+    chase.update(dt, drive, run.hit ? [] : run.cars);
     if (run.hit) {
       restartAt = performance.now() + rules.freezeSeconds * 1000;
       audio.setCrashed(true);
@@ -122,6 +125,9 @@ async function start() {
       if (!dirty) return;
     } else {
       if (!run.hit) clock.advance(time, simulate);
+      if (!run.hit && !audio.muted && !document.hidden && audio.sfxLevel) {
+        audio.passes?.update(run.cars, drive, clock.remainder / 1000);
+      }
       if (!clock.shouldRender(time, options.fps)) return;
     }
     moveRoad(drive.distance);
