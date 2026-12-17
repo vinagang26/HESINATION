@@ -11,7 +11,8 @@ export const startLane = Math.floor(laneCount / 2);
 const laneSpan = laneCount * laneWidth;
 const shoulder = 1.225;
 export const halfWidth = laneSpan / 2 + shoulder;
-const period = 12;
+const period = 10; // metres between lane dashes and reflectors
+const roadLength = 480;
 export const lateralLimit = halfWidth - 1.35;
 
 // The asphalt and paint share one repeating surface, so there are no joins
@@ -48,17 +49,17 @@ function asphalt() {
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
   map.wrapT = RepeatWrapping;
-  map.repeat.y = 40;
+  map.repeat.y = roadLength / period;
   map.anisotropy = 8;
   return map;
 }
 
 export function buildHighway(scene) {
   const map = asphalt();
-  const road = new Mesh(new PlaneGeometry(halfWidth * 2, period * 40),
+  const road = new Mesh(new PlaneGeometry(halfWidth * 2, roadLength),
     new MeshStandardMaterial({ map, roughness: 0.91 }));
   road.rotation.x = -Math.PI / 2;
-  road.position.z = period - period * 20;
+  road.position.z = 12 - roadLength / 2;
   road.receiveShadow = true;
   scene.add(road);
 
@@ -71,9 +72,11 @@ export function buildHighway(scene) {
     beam(0.04, 0.63, -232, 0.13, 0.27, 496, 0x595c61);
     beam(0.02, 0.775, -232, 0.17, 0.035, 496, 0xb9bdc3);
     beam(0.02, 0.51, -232, 0.17, 0.04, 496, 0x858990);
-    for (let z = 12; z > -475; z -= 4) {
+    for (let i = 0; ; i++) {
+      const z = period - i * period / 3;
+      if (z <= -475) break;
       beam(0.15, 0.59, z, 0.12, 0.61, 0.16, 0x414549);
-      if (z % period === 0) {
+      if (i % 3 === 0) {
         beam(0.12, 0.99, z, 0.13, 0.42, 0.1, 0x303337);
         beam(0.12, 1.095, z + 0.055, 0.12, 0.13, 0.016, 0xffffff);
       }

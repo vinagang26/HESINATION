@@ -8,11 +8,20 @@ export class Chase {
   constructor(tune, wind) {
     this.tune = tune;
     this.wind = wind;
-    this.camera = new PerspectiveCamera(tune.fov, 1, 0.08, 650);
+    this.camera = new PerspectiveCamera(tune.fov, 1, 0.08, tune.far);
     this.reset();
   }
 
+  fovOffset = 0;
+
+  setFovOffset(offset) {
+    this.fovOffset = offset;
+    this.camera.fov = this.dynamicFov + offset;
+    this.camera.updateProjectionMatrix();
+  }
+
   reset() {
+    this.dynamicFov = this.tune.fov;
     this.x = this.pan = this.speedFactor = this.phase = 0;
     this.lastSpeed = this.kick = this.baseline = this.braking = this.surge = 0;
   }
@@ -51,7 +60,9 @@ export class Chase {
     const dy = amplitude * vibration(this.phase, wind.shakeY);
 
     const base = MathUtils.lerp(t.fov, t.fovAtSpeed, this.speedFactor);
-    cam.fov = Math.max(t.fov, base + t.kickFov * kick - t.brakeFov * this.braking);
+    cam.far = t.far;
+    this.dynamicFov = Math.max(t.fov, base + t.kickFov * kick - t.brakeFov * this.braking);
+    cam.fov = this.dynamicFov + this.fovOffset;
     cam.updateProjectionMatrix();
     cam.position.set(
       this.x + dx,

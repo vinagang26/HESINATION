@@ -52,8 +52,8 @@ const outside = random => (random() < 0.5 ? -1 : 1) * (edge - random() * 1.65);
 
 function waypoints(random, profile) {
   if (profile.routes === 3) {
-    // The middle car can clear the left and right dividers at different times.
-    return [-edge + random() * 0.65, across(random) * 0.10, edge - random() * 0.65];
+    const middle = (random() < 0.5 ? -1 : 1) * (1.55 + random() * 0.5);
+    return [-edge + random() * 0.65, middle, edge - random() * 0.65];
   }
   // Bias some waypoints outwards to counter the extra time needed to
   // cross the road, which otherwise favours short moves in the middle.
@@ -89,11 +89,19 @@ export function fork(random, player, start, profile, lead, duration) {
     const departure = lead + delay;
     const turn = departure + travel(x, target) + (slack - delay) * (0.24 + random() * 0.7);
     path.hold(x, departure);
-    const bend = random() < 0.6 ? outside(random) : across(random);
-    if (travel(x, bend) + travel(bend, target) < turn - departure - 0.15) {
-      path.hold(bend, departure + travel(x, bend));
+    if (targets.length === 3 && target === targets[1]) {
+      // Leave a window on each side of the midpoint for an inner-lane
+      // divider. The middle route threads between them at full throttle.
+      const cross = lead + (duration - travel(-target, target)) / 2;
+      path.hold(-target, cross);
+    } else {
+      const bend = random() < 0.6 ? outside(random) : across(random);
+      if (travel(x, bend) + travel(bend, target) < turn - departure - 0.15) {
+        path.hold(bend, departure + travel(x, bend));
+      }
     }
-    path.hold(target, turn);
+    const returnAt = lead + duration - travel(target, merge);
+    path.hold(target, targets.length === 3 ? returnAt : turn);
     path.hold(merge, lead + duration);
     if (Math.abs(path.drive.x - merge) > 0.23) return null;
     paths.push(path);

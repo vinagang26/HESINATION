@@ -1,8 +1,6 @@
-import { rules } from './config.js';
-
 const byId = id => document.getElementById(id);
 const speed = byId('speed'), score = byId('score'), combo = byId('combo');
-const timer = byId('timer'), bar = byId('remaining'), reward = byId('reward');
+const timer = byId('timer'), reward = byId('reward');
 const crash = byId('crash'), pattern = byId('pattern');
 const section = byId('section');
 const modes = document.querySelectorAll('[data-mode]');
@@ -27,12 +25,43 @@ export function showHUD(drive, run, canRestart) {
   timer.hidden = combo.hidden = run.combo === 0;
   if (run.combo) {
     write(combo, '×' + run.combo);
-    bar.style.transform = 'scaleX(' + run.remaining / rules.comboSeconds + ')';
+    write(timer, run.remaining.toFixed(1) + ' s');
   }
   reward.hidden = !run.popup || canRestart;
   if (!reward.hidden) {
     write(reward, 'Near miss  +' + points.format(run.award));
-    reward.style.opacity = Math.min(1, run.popup / rules.popupSeconds * 4);
+    reward.style.opacity = Math.min(1, run.popup / 0.15);
   }
   crash.hidden = !canRestart;
+}
+
+const debug = byId('debug'), stats = byId('stats');
+let sampleStart, frames;
+
+export function resetStats() {
+  sampleStart = undefined;
+  frames = 0;
+}
+
+export function toggleStats() {
+  debug.hidden = !debug.hidden;
+  resetStats();
+}
+
+// Use animation timestamps independently of the capped physics clock and crashes.
+export function showStats(time, render, activeCars) {
+  if (debug.hidden) return;
+  if (sampleStart === undefined) {
+    sampleStart = time;
+    write(stats, 'Measuring FPS…');
+    return;
+  }
+  frames++;
+  const elapsed = time - sampleStart;
+  if (elapsed < 250) return;
+  const ms = elapsed / frames;
+  write(stats, `${(1000 / ms).toFixed(1)} FPS · ${ms.toFixed(1)} ms/frame\n` +
+    `${render.calls} draw calls · ${points.format(render.triangles)} triangles · ${activeCars} active NPCs`);
+  sampleStart = time;
+  frames = 0;
 }

@@ -1,3 +1,5 @@
+import { GameClock } from './clock.js';
+import { settings } from './settings.js';
 import { Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { Wind } from './wind.js';
@@ -11,7 +13,7 @@ import { buildHighway } from './highway.js';
 import { Traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
 import { pathOverlay } from './pathOverlay.js';
-import { showHUD } from './hud.js';
+import { showHUD, showStats, toggleStats, resetStats } from './hud.js';
 
 const status = document.getElementById('status');
 
@@ -37,13 +39,14 @@ async function start() {
       audio.configure();
     });
   }
-  const input = keyboard();
   const moveRoad = buildHighway(scene);
   const moveTraffic = fleet(scene);
   const line = pathOverlay(scene);
   const moveCar = await loadAMG(scene);
 
+  let dirty = true;
   function resize() {
+    dirty = true;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(innerWidth, innerHeight, false);
     chase.resize(innerWidth / innerHeight);
@@ -51,26 +54,44 @@ async function start() {
   window.addEventListener('resize', resize);
   resize();
 
-  // Restart only the run state. Keep the GLB, renderer, pooled cars, key
-  // listeners and audio graph alive across attempts.
-  let drive, run, last, restartAt, forced = null;
+  let drive, run, pausedAt, restartAt, forced = null;
+  const clock = new GameClock();
+  const options = settings(paused => {
+    input.clear();
+    audio.paused = paused;
+    audio.volume();
+    dirty = true;
+    if (paused) pausedAt = performance.now();
+    else restartAt += performance.now() - pausedAt;
+    clock.resync();
+    resetStats();
+  }, offset => {
+    chase.setFovOffset(offset);
+    dirty = true;
+  });
+  const input = keyboard(() => options.paused);
+
+  // Keep the scene, preferences, listeners and audio graph across attempts.
   function restart() {
-    last = undefined;
+    clock.resync();
+    clock.remainder = 0;
     restartAt = Infinity;
     drive = rollingDrive();
     run = new Traffic(Math.random, forced, drive);
     chase.reset();
     chase.x = drive.x;
+    chase.update(0, drive);
     audio.setCrashed(false);
   }
   restart();
   window.addEventListener('keydown', event => {
-    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (options.paused || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const choice = /^(?:Digit|Numpad)([0-4])$/.exec(event.code);
     if (choice) {
       forced = [null, 'easy', 'medium', 'hard', 'mix'][Number(choice[1])];
       if (!run.hit && forced !== run.clock.forced) run.force(forced, drive);
     }
+    if (event.code === 'KeyF') toggleStats();
     if (event.code === 'KeyL') line.visible = !line.visible;
     if (event.code === 'KeyP') {
       const pattern = document.getElementById('pattern');
@@ -78,35 +99,40 @@ async function start() {
     }
     if (event.code === 'KeyR' && run.hit && performance.now() >= restartAt) restart();
   });
-  document.addEventListener('visibilitychange', () => { last = undefined; });
+  document.addEventListener('visibilitychange', () => {
+    clock.resync();
+    resetStats();
+  });
+
+  function simulate(dt, elapsed) {
+    const before = drive.distance;
+    drive.step(dt, input.state);
+    run.step(dt, drive, drive.distance - before, elapsed);
+    chase.update(dt, drive);
+    if (run.hit) {
+      restartAt = performance.now() + rules.freezeSeconds * 1000;
+      audio.setCrashed(true);
+    }
+    audio.update(dt, drive);
+    return run.hit;
+  }
 
   function frame(time) {
-    if (!run.hit) {
-      const elapsed = last === undefined ? 0 : Math.max(0, (time - last) / 1000);
-      const dt = Math.min(elapsed, 0.08);
-      last = time;
-      // Test every physics substep, stopping at the first overlap.
-      const steps = Math.ceil(dt * 120);
-      for (let i = 0; i < steps; i++) {
-        const before = drive.distance;
-        drive.step(dt / steps, input);
-        run.step(dt / steps, drive, drive.distance - before, elapsed / steps);
-        if (run.hit) {
-          restartAt = performance.now() + rules.freezeSeconds * 1000;
-          audio.setCrashed(true);
-          break;
-        }
-      }
-      moveRoad(drive.distance);
-      moveTraffic(run.cars);
-      moveCar(drive);
-      chase.update(dt, drive);
-      streaks.update(drive.distance, chase.windStrength);
-      audio.update(dt, drive);
+    if (options.paused) {
+      if (!dirty) return;
+    } else {
+      if (!run.hit) clock.advance(time, simulate);
+      if (!clock.shouldRender(time, options.fps)) return;
     }
+    moveRoad(drive.distance);
+    moveTraffic(run.cars);
+    moveCar(drive);
     if (line.visible) line.update(run);
-    showHUD(drive, run, time >= restartAt);
+    showHUD(drive, run, (options.paused ? pausedAt : time) >= restartAt);
+    dirty = false;
+    streaks.update(drive.distance, chase.windStrength);
     renderer.render(scene, chase.camera);
+    if (!options.paused) showStats(time, renderer.info.render, run.cars.length);
   }
   frame(performance.now());
   status.remove();

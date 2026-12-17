@@ -1,9 +1,26 @@
-import { handling, traffic, rules } from './config.js';
+import { camera, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
+import { halfWidth } from './highway.js';
 import { fork, rollingDrive, sampleHz } from './path.js';
 import { between, Sections } from './sections.js';
 import { joinBuffer, scatter, types } from './scatter.js';
 
 const longest = Math.max(...types.map(t => t.length));
+
+// Bound camera-space depth over the whole road, including pan, tilt and
+// suspension travel. Behind the eye or past the far plane is safe at any
+// aspect ratio and FOV. Allow five more metres beyond the longest bumper.
+function recycleLimits() {
+  const pan = Math.abs(camera.panDeg) * Math.PI / 180;
+  const tilt = Math.abs(camera.tiltDeg) * Math.PI / 180;
+  const depth = Math.cos(pan) * Math.cos(tilt);
+  const sweep = (2 * halfWidth + wind.shake) * Math.sin(pan)
+    + (camera.height + camera.rise + wind.shake) * Math.sin(tilt);
+  const buffer = longest / 2 + 5 + sweep / depth;
+  return {
+    behind: camera.distance + camera.pullBack + camera.throttleBack + buffer,
+    ahead: camera.far / depth - camera.distance + camera.brakeIn + buffer,
+  };
+}
 
 // Overlap on all four axes of the two cars' oriented rectangles.
 // Ignore mirrors and inset bumpers so a close cut can still succeed.
@@ -53,7 +70,10 @@ export class Traffic {
       const driver = prev?.paths[0].drive ?? player;
       const arrival = prev ? prev.arrival + prev.seconds : this.clock.time;
       const offset = Math.max(0, arrival - this.clock.time);
-      const lead = prev ? 0 : traffic.approachSeconds;
+      // When rejoining just above traffic speed, allow the player to
+      // accelerate through the clear run-in at roughly 20 km/h per second.
+      const deficit = Math.max(0, startSpeedKmh - driver.speed * 3.6);
+      const lead = prev ? 0 : traffic.approachSeconds + deficit / 20;
       const profile = this.clock.forced === 'mix'
         ? this.clock.shuffle(this.random, prev?.profile.name)
         : this.clock.at(offset + lead + 0.02);
@@ -94,8 +114,8 @@ export class Traffic {
     for (const car of this.cars) car.ahead = car.at - this.distance;
   }
 
-  // Reforecast uncommitted traffic when braking or accelerating changes
-  // the estimated encounter time. Leave the immediate choice intact.
+  // Shift predicted arrivals for the next fill. Regenerating any existing
+  // forks here could remove cars still visible in front of the driver.
   retime() {
     const current = this.forks.find(f => f.end >= this.distance);
     if (!current || this.clock.forced) return;
@@ -104,18 +124,6 @@ export class Traffic {
     if (i < 0) return;
     const drift = this.clock.time - (current.arrival + i / sampleHz);
     if (Math.abs(drift) < traffic.retimeSeconds) return;
-    // When a whole section has elapsed while falling behind the pack,
-    // retire it once clear. Never delete a car the driver is negotiating.
-    if (this.cars[0]?.ahead >= traffic.firstMetres && current.profile.name !== this.section) {
-      this.cars.length = this.forks.length = 0;
-      return;
-    }
-    const cut = this.forks.findIndex(f => f.start - joinBuffer > this.distance + traffic.firstMetres);
-    if (cut > 0) {
-      const from = this.forks[cut].start - joinBuffer;
-      this.cars = this.cars.filter(c => c.at < from);
-      this.forks.length = cut;
-    }
     for (const f of this.forks) f.arrival += drift;
   }
 
@@ -154,8 +162,9 @@ export class Traffic {
         }
       }
     }
-    while (this.cars.length && this.cars[0].ahead < -14) this.cars.shift();
-    while (this.forks.length && this.forks[0].end < this.distance - 14) this.forks.shift();
+    const { behind, ahead } = recycleLimits();
+    while (this.cars.length && this.cars[0].ahead < -behind) this.cars.shift();
+    while (this.forks.length && this.forks[0].end < this.distance - behind) this.forks.shift();
     if (this.clock.time >= (this.nextCheck ?? 0)) {
       this.retime();
       this.nextCheck = this.clock.time + 0.5;
@@ -163,7 +172,7 @@ export class Traffic {
     if (closing > 0 && (!this.forks.length ||
         this.forks.at(-1).end < this.distance + traffic.viewDistance)) {
       this.fill(drive);
-    } else if (this.cars[0]?.ahead > traffic.viewDistance) {
+    } else if (this.cars[0]?.ahead > ahead) {
       this.cars = [];
       this.forks = [];
     }

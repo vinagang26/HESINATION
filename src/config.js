@@ -30,6 +30,7 @@ export const handling = {
 // Save this file with the dev server running to tune the current drive in place.
 // All distances are metres. All response times are seconds (smaller = snappier).
 export const camera = {
+  far: 650,             // far clipping plane in metres
   distance: 6.25,        // behind the centre of the car
   height: 2.14,          // above the road
   tiltDeg: 8.3,          // positive looks down
@@ -49,7 +50,7 @@ export const camera = {
   surgeTime: 0.17,       // response time of the camera mount
   brakeFov: 4.2,         // degrees removed under full braking
   brakeFadeKmh: 38,      // ease brake effects out below this speed
-  kickFov: 4.5,          // peak extra degrees on hard acceleration
+  kickFov: 9,            // peak extra degrees on hard acceleration
   kickStart: 3.5,        // acceleration in m/s² where the kick begins
   kickFull: 8,           // m/s² for full effect
   kickAttack: 0.065,     // seconds to open up
@@ -117,9 +118,10 @@ export const laneCount = 4;
 export const startSpeedKmh = 200;
 
 export const traffic = {
-  cruiseKmh: 180,
-  firstMetres: 28,
-  viewDistance: 150,
+  cruiseKmh: 140,
+  firstMetres: 68,
+  viewDistance: 220,
+  laneOffset: 0.18,     // maximum deviation from lane centre in metres
   chaos: 0.85,
   transitionSeconds: 4,
   approachSeconds: 1.85,
@@ -128,21 +130,22 @@ export const traffic = {
   order: ['easy', 'medium', 'hard'],
   hardInterval: [30, 60],  // seconds between starts
   // Durations and brake intervals in seconds, density per 100 m, clearances
-  // in metres. The timing range varies the length of each decision. Speed targets are relative to traffic.
+  // in metres. Density × planned closing speed preserves the encounter rate
+  // (~1.7 / 1.85 / 2.5 cars per second). Approach speeds are relative to traffic.
   sections: {
     easy: {
-      duration: [10, 15], density: 6, routes: 3, margin: 1,
-      forkSeconds: 5.6, brakeEvery: 0, approachKmh: 105,
+      duration: [10, 15], density: 4.3, routes: 3, margin: 1,
+      forkSeconds: 5.6, brakeEvery: 0, approachKmh: 145,
       timing: [0.87, 1.2],
     },
     medium: {
-      duration: [20, 30], density: 15, routes: 2, margin: 0.6,
-      forkSeconds: 5, brakeEvery: 5, approachKmh: 26,
+      duration: [20, 30], density: 7.9, routes: 2, margin: 0.6,
+      forkSeconds: 5, brakeEvery: 5, approachKmh: 66,
       timing: [0.76, 1.24],
     },
     hard: {
-      duration: [8, 12], density: 30, routes: 2, margin: 0.4,
-      forkSeconds: 4, brakeEvery: 2, approachKmh: 24,
+      duration: [8, 12], density: 12.6, routes: 2, margin: 0.4,
+      forkSeconds: 4, brakeEvery: 2, approachKmh: 64,
       timing: [0.78, 1.22],
     },
   },

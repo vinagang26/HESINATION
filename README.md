@@ -3,7 +3,7 @@
 From this folder run `npm run dev` and open the local URL Vite prints.
 If you copy the project to another machine, run `npm ci` first.
 
-Runs start at 200 km/h with 28 metres of clear road ahead.
+Runs start at 200 km/h with 68 metres of clear road ahead.
 Hold **W** to accelerate or **S** to brake. S takes priority. Release both
 to coast. Use **A / D** for continuous steering. Release to straighten
 at the current lateral position. Steering eases off near the guardrails.
@@ -25,14 +25,15 @@ The overlays and manual selection persist across restarts.
 
 | Key | Section | Time | Cars per 100 m | Routes | Side clearance | Target rhythm |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Easy | 10–15 s | 6 | 3 | 1 m | Full throttle |
-| 2 | Medium | 20–30 s | 15 | 2 | 0.6 m | Brake about every 5 s |
-| 3 | Hard | 8–12 s | 30 | 2 | 0.4 m | Brake about every 2 s |
+| 1 | Easy | 10–15 s | 4.3 | 3 | 1 m | Full throttle |
+| 2 | Medium | 20–30 s | 7.9 | 2 | 0.6 m | Brake about every 5 s |
+| 3 | Hard | 8–12 s | 12.6 | 2 | 0.4 m | Brake about every 2 s |
 
 The default cycle runs Easy → Medium → Hard → Easy. The timer counts active
-play time even below the 180 km/h flow. Hard starts are 30–60 seconds apart.
-Density and clearance blend around boundaries. Nearby traffic stays in place
-while later forks adapt to changes in arrival time.
+play time even below the 140 km/h flow. Hard starts are 30–60 seconds apart.
+Density and clearance blend around boundaries. When arrival times change,
+existing cars keep their positions relative to one another. The planner
+uses the new timing when adding more forks.
 
 **1**, **2** and **3** lock a section for practice. **4** selects Mix. Each
 new stretch picks a different difficulty at the next junction, keeping Medium
@@ -40,6 +41,12 @@ between Easy and Hard on the way up. **0** returns to the live automatic
 schedule. The key guide above the speedometer highlights the active mode. Switching modes clears traffic and gives you a fresh
 approach without resetting speed or score. Below traffic speed the next
 pack arrives when you start gaining again.
+
+NPCs stay within 18 cm of their lane centre. Longitudinal gaps vary
+independently by lane. The density targets account for closing speed, so
+after the approach you pass roughly 1.7, 1.85 and 2.5 cars per second
+on the planned Easy, Medium and Hard routes respectively. Mix uses
+the same settings for each stretch.
 
 The planner simulates steering and braking separately for each route. A car
 must separate neighbouring routes. Each route has its own steering targets
@@ -58,6 +65,7 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
   is the planned speed above traffic after braking.
 - `traffic.hardInterval` controls the range between Hard starts.
   `traffic.transitionSeconds` controls blending around boundaries.
+- `traffic.laneOffset` sets the maximum lateral offset in metres.
 - `traffic.chaos` varies placement within the space left by the routes.
 - `rules` sets the collision margins, pass threshold, scoring, combo window and restart delay.
 - `lights` adjusts rear LED and lens intensity.
@@ -73,8 +81,9 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 
 Run `node --test` to check the default traffic settings headlessly with the
 game's steering, braking and collisions. Use `TRAFFIC_SEEDS=128 node --test`
-for a larger run. The test reports lane availability from left to right.
-At each metre after the first stretch, it checks whether the whole player car
+for a larger run. Tests check lane containment, encounter rates and mesh
+retirement at maximum FOV. They report lane availability from left to right.
+At each metre after the first stretch, they check whether the whole player car
 fits on the lane centreline without touching an NPC. A clear sample says
 nothing about whether a driver can stay in that lane through the next turn.
 

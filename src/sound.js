@@ -6,7 +6,7 @@ export class DriveSound {
     this.shiftRemaining = 0;
     this.muted = false;
     window.addEventListener('keydown', event => {
-      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (this.paused || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.code === 'KeyM') {
         this.muted = !this.muted;
         this.volume();
@@ -19,7 +19,7 @@ export class DriveSound {
 
   // Browsers require a user gesture before Web Audio can play.
   unlock() {
-    if (!window.AudioContext || this.muted) return;
+    if (this.paused || !window.AudioContext || this.muted) return;
     if (!this.ctx) this.start();
     if (this.ctx.state !== 'running') this.ctx.resume();
   }
@@ -32,7 +32,7 @@ export class DriveSound {
 
   volume() {
     if (!this.ctx) return;
-    const level = this.muted || this.crashed || document.hidden ? 0 : this.tune.master;
+    const level = this.paused || this.muted || this.crashed || document.hidden ? 0 : this.tune.master;
     this.master.gain.setTargetAtTime(level, this.ctx.currentTime, this.tune.fadeTime);
   }
 

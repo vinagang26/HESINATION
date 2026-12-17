@@ -63,6 +63,7 @@ function build({ width: w, length: l, height: h, roofEnd }) {
 export function fleet(scene) {
   const shapes = types.map(build);
   const pool = [];
+  const active = new Map();
   function create() {
     const group = new Group();
     const body = new MeshStandardMaterial({ metalness: 0.56, roughness: 0.29 });
@@ -76,20 +77,26 @@ export function fleet(scene) {
   }
 
   return cars => {
-    let index = 0;
+    // Traffic owns retirement. Keep each mesh assigned to the same car
+    // while earlier cars leave the array.
+    const present = new Set(cars);
+    for (const [car, group] of active) {
+      if (present.has(car)) continue;
+      group.visible = false;
+      active.delete(car);
+      pool.push(group);
+    }
     for (const car of cars) {
-      if (car.ahead < -10) continue;
-      const group = pool[index] ??= create();
-      index++;
-      group.visible = true;
-      group.position.set(car.x, 0, -car.ahead);
-      if (group.userData.car !== car) {
-        group.userData.car = car;
+      let group = active.get(car);
+      if (!group) {
+        group = pool.pop() ?? create();
+        active.set(car, group);
+        group.visible = true;
         const shape = shapes[types.indexOf(car.type)];
         group.children.forEach((mesh, i) => { mesh.geometry = shape[i]; });
         group.children[0].material.color.setHex(paints[Math.floor(car.paint * paints.length)]);
       }
+      group.position.set(car.x, 0, -car.ahead);
     }
-    for (; index < pool.length; index++) pool[index].visible = false;
   };
 }

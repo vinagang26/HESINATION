@@ -6,52 +6,63 @@
     <title>Hesination · AMG GT Black Series</title>
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="/src/hud.css">
-    <style>
-      :root { color-scheme: dark; background: #111316; color: #dedfe3; }
-      body { margin: 0; overflow: hidden; }
-      canvas { display: block; width: 100vw; height: 100dvh; }
-      #status { position: fixed; top: 50%; width: 100%; text-align: center;
-                font: 500 12px/1.6 system-ui,sans-serif; letter-spacing: .13em; }
-    </style>
   </head>
   <body>
-    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
+    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
     <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
     <section id="hud" hidden aria-label="Drive">
-      <div class="section label">
-        <span id="section"></span>
-        <span id="pattern" hidden></span>
+      <div class="telemetry">
+        <div id="section"></div>
+        <div id="pattern" hidden></div>
+        <div id="debug" hidden>
+          <div id="stats"></div>
+          <div class="hints">
+            <span>L Routes</span><span>P Pattern</span><span>F FPS</span>
+          </div>
+          <div class="hints">
+            <span data-mode="auto">0 Auto</span>
+            <span data-mode="easy">1 Easy</span>
+            <span data-mode="medium">2 Medium</span>
+            <span data-mode="hard">3 Hard</span>
+            <span data-mode="mix">4 Mix</span>
+          </div>
+        </div>
       </div>
+      <button id="gear" aria-label="Settings" aria-controls="settings" aria-expanded="false">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">
+          <path fill-rule="evenodd" d="M10 1h4l.6 2.7 1.5.6 2.4-1.4 2.6 2.6-1.4 2.4.6 1.5 2.7.6v4l-2.7.6-.6 1.5 1.4 2.4-2.6 2.6-2.4-1.4-1.5.6L14 23h-4l-.6-2.7-1.5-.6-2.4 1.4-2.6-2.6 1.4-2.4-.6-1.5L1 14v-4l2.7-.6.6-1.5-1.4-2.4 2.6-2.6 2.4 1.4 1.5-.6ZM8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0"/>
+        </svg>
+      </button>
+      <form id="settings" hidden aria-label="Settings">
+        <header>Settings <span class="label">Paused</span></header>
+        <label for="fov">FOV offset</label>
+        <output for="fov" id="degrees"></output>
+        <input type="range" id="fov" min="-15" max="15" value="0">
+        <fieldset>
+          <legend>FPS cap</legend>
+          <div class="caps">
+            <label><input type="radio" name="fps" value="30">30</label>
+            <label><input type="radio" name="fps" value="60">60</label>
+            <label><input type="radio" name="fps" value="120">120</label>
+            <label><input type="radio" name="fps" value="0" checked>Unlimited</label>
+          </div>
+        </fieldset>
+        <footer><button type="button" id="defaults">Reset to default</button><span class="label">Esc to close</span></footer>
+      </form>
       <div class="points">
         <div id="reward" hidden></div>
         <div class="label">Score</div>
         <div class="row"><span id="score">0</span><span id="combo" hidden></span></div>
-        <div id="timer" hidden><div id="remaining"></div></div>
+        <div id="timer" hidden></div>
       </div>
       <aside class="controls" aria-label="Keyboard controls">
-        <div class="modes">
-          <span data-mode="auto"><kbd>0</kbd>Auto</span>
-          <span data-mode="easy"><kbd>1</kbd>Easy</span>
-          <span data-mode="medium"><kbd>2</kbd>Medium</span>
-          <span data-mode="hard"><kbd>3</kbd>Hard</span>
-          <span data-mode="mix"><kbd>4</kbd>Mix</span>
-        </div>
-        <div>
-          <span><kbd>W</kbd>Gas</span>
-          <span><kbd>S</kbd>Brake</span>
-          <span><kbd>A</kbd><kbd>D</kbd>Steer</span>
-          <span><kbd>R</kbd>Restart</span>
-        </div>
-        <div>
-          <span><kbd>L</kbd>Routes</span>
-          <span><kbd>P</kbd>Pattern</span>
-          <span><kbd>M</kbd>Mute</span>
-        </div>
+        <div class="hints"><span>W Gas</span><span>S Brake</span><span>A D Steer</span></div>
+        <div class="hints"><span>M Mute</span><span>R Restart</span></div>
       </aside>
       <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
       <div id="crash" hidden role="status">
         <strong>Crash</strong>
-        <div class="label"><kbd>R</kbd> Restart</div>
+        <div class="label">R Restart</div>
       </div>
     </section>
     <script type="module" src="/src/main.js"></script>

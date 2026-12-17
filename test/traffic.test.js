@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Scene } from 'three';
-import { traffic, handling, rules } from '../src/config.js';
+import { Box3, Frustum, Matrix4, Scene } from 'three';
+import { camera, traffic, handling, rules, wind } from '../src/config.js';
+import { Chase } from '../src/chase.js';
+import { fleet } from '../src/vehicles.js';
+import { types } from '../src/scatter.js';
 import { Traffic } from '../src/traffic.js';
 import { rollingDrive, sampleHz } from '../src/path.js';
 import { pathOverlay } from '../src/pathOverlay.js';
@@ -48,6 +51,16 @@ function checkRoutes(fork) {
   const { paths, cars, profile } = fork;
   assert.equal(paths.length, profile.routes);
   assert.ok(cars.every(c => Number.isFinite(c.x) && Number.isFinite(c.at)));
+  for (const c of cars) {
+    const offset = Math.abs(c.x - laneCenters[c.lane]);
+    assert.ok(offset <= 0.18 + 1e-6);
+    assert.ok(offset + c.type.width / 2 + 0.09 < laneWidth / 2); // include mirrors
+  }
+  const sorted = cars.toSorted((a, b) => a.at - b.at);
+  for (let i = 1; i < sorted.length; i++) {
+    assert.ok(sorted[i].at - sorted[i - 1].at >= 0.6, 'aligned row');
+    if (i >= 2) assert.ok(sorted[i].at - sorted[i - 2].at >= 4.6, 'three abreast');
+  }
   for (let i = 1; i < paths.length; i++) {
     const xAt = (path, at) => path.points.find(p => p.at >= at)?.x;
     assert.ok(cars.some(c => c.divider &&
@@ -87,7 +100,7 @@ test('continuous route choices, including automatic transitions at different lau
 });
 
 // A lane is open if the full player body fits on its centreline here.
-// Count overlap once, including cars straddling lanes. Exclude the run-in.
+// Count overlap once and exclude the run-in.
 function survey(cars, from, to, open) {
   let samples = 0;
   for (let z = Math.ceil(from); z < to; z++) {
@@ -145,9 +158,13 @@ for (const name of traffic.order) test(name + ' balances usable lanes, density a
     }
   }
   const density = cars * 100 / metres;
+  // Measured on the 180 km/h checkpoint after the initial approach.
+  const baseline = { easy: 1.69, medium: 1.83, hard: 2.50 }[name];
+  assert.ok(Math.abs(cars / time - baseline) < 0.1 * baseline);
   const percent = open.map(n => +(100 * n / samples).toFixed(1));
   const total = visits.reduce((a, b) => a + b, 0);
-  t.diagnostic(JSON.stringify({ density, samples, percent, secondsPerBrake: brakeCount && time / brakeCount, straight, independent }));
+  t.diagnostic(JSON.stringify({ density, carsPerSecond: cars / time, samples, percent,
+    secondsPerBrake: brakeCount && time / brakeCount, straight, independent }));
   assert.ok(Math.abs(density - settings.density) < 0.1 * settings.density);
   assert.ok(Math.max(...percent) - Math.min(...percent) < 9);
   assert.ok(visits.every(n => n > 0.12 * total));
@@ -182,6 +199,9 @@ test('every branch can feed every next branch without a lateral reset', () => {
   for (let seed = 1; seed <= seeds; seed++) {
     const game = start(seed, [200, 250, 285][seed % 3], traffic.order[seed % 3]);
     const { run } = game;
+    // At high closing speeds the first fork alone can span the lookahead.
+    run.distance = run.forks[0].end;
+    run.fill(game.drive);
     const [first, second] = run.forks;
     // Reuse one frozen layout across all combinations. Check conservative
     // body envelopes with the real yaw on every physics tick.
@@ -253,5 +273,66 @@ test('manual controls and L overlay expose all alternatives without connecting s
     assert.ok(groups.length >= traffic.sections[run.section].routes);
     const last = groups.at(-1);
     assert.ok(-attributes.position.getZ((last.start + last.count) / 3 + 1) > 58);
+  }
+});
+
+test('slow re-entry leaves room for both Easy dividers', () => {
+  for (const seed of [1649, 2439, 2534]) {
+    const rng = random(seed * 17791);
+    const drive = rollingDrive();
+    drive.speed = (140.1 + 145 * rng()) / 3.6;
+    drive.x = 15 * rng() - 7.5;
+    const run = new Traffic(rng, null, drive);
+    checkRoutes(run.forks[0]);
+  }
+});
+
+test('a timing correction cannot replace visible cars or discard a receding pack', () => {
+  const { run, drive } = start(12, 200, null);
+  const cars = run.cars.slice();
+  run.step(dt, drive, traffic.cruiseKmh / 3.6 * dt, 20);
+  assert.equal(run.section, 'medium');
+  for (const c of cars) assert.ok(run.cars.includes(c));
+  for (let i = 0; i < 20 / dt && cars[0].ahead < camera.far - 10; i++) {
+    run.step(dt, drive, 0);
+    assert.equal(run.cars[0], cars[0]);
+  }
+  assert.ok(cars[0].ahead >= camera.far - 10);
+});
+
+test('passed meshes stay assigned until completely behind the widest chase view', () => {
+  const scene = new Scene();
+  const render = fleet(scene);
+  const chase = new Chase(camera, wind);
+  chase.resize(32 / 9);
+  const cam = chase.camera;
+  for (const [i, type] of types.entries()) {
+    const { run, drive } = start(42, handling.topSpeedKmh, 'hard');
+    const side = i ? -1 : 1;
+    drive.throttle = 1;
+    drive.lateralSpeed = side * handling.lateralSpeed;
+    chase.update(10, drive);
+    cam.fov = camera.fovAtSpeed + camera.kickFov;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    const view = new Frustum().setFromProjectionMatrix(
+      new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const car = { type, x: drive.x + side * laneWidth, at: 4, ahead: 4, paint: 0, closest: Infinity };
+    run.cars.unshift({ ...car, at: -7, ahead: -7 }, car);
+    render(run.cars);
+    const mesh = scene.children.find(g => g.visible && g.position.z === -4);
+    const bounds = new Box3();
+    assert.ok(view.intersectsBox(bounds.setFromObject(mesh)));
+    for (let tick = 0; tick < 90 && run.cars.includes(car); tick++) {
+      run.step(dt, drive, drive.speed * dt);
+      render(run.cars);
+      if (!run.cars.includes(car)) break;
+      assert.ok(mesh.visible);
+      assert.equal(mesh.position.z, -car.ahead);
+      bounds.setFromObject(mesh);
+    }
+    assert.ok(!run.cars.includes(car));
+    assert.ok(!view.intersectsBox(bounds.expandByScalar(2)));
+    assert.ok(!mesh.visible);
   }
 });
