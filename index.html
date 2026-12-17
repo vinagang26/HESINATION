@@ -39,7 +39,7 @@
   </head>
   <body>
     <div id="launch" hidden>Double-click play.command in the Hesination folder to start the game.</div>
-    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
+    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer. In Manual, E to shift up and Q to shift down. M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
     <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
     <section id="hud" hidden aria-label="Drive">
       <div class="telemetry">
@@ -66,6 +66,20 @@
       </button>
       <form id="settings" hidden aria-label="Settings">
         <header>Settings <span class="label">Paused</span></header>
+        <fieldset class="driving">
+          <legend>Transmission</legend>
+          <div class="caps">
+            <label><input type="radio" name="transmission" value="auto" checked>Auto</label>
+            <label><input type="radio" name="transmission" value="manual">Manual</label>
+          </div>
+        </fieldset>
+        <fieldset class="driving">
+          <legend>Assists</legend>
+          <div class="caps">
+            <label><input type="radio" name="assists" value="on" checked>On</label>
+            <label><input type="radio" name="assists" value="off">Off</label>
+          </div>
+        </fieldset>
         <label for="fov">FOV offset</label>
         <output for="fov" id="degrees"></output>
         <input type="range" id="fov" min="-15" max="15" value="0">
@@ -91,9 +105,13 @@
       </div>
       <aside class="controls" aria-label="Keyboard controls">
         <div class="hints"><span>W Gas</span><span>S Brake</span><span>A D Steer</span></div>
-        <div class="hints"><span>M Mute</span><span>R Restart</span></div>
+        <div class="hints"><span id="shifts" hidden>Q Down · E Up</span><span>M Mute</span><span>R Restart</span></div>
       </aside>
-      <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
+      <div class="instruments">
+        <div><span class="label">Gear</span> <span id="current-gear"></span>
+          <span id="rpm"></span> <span class="label">RPM</span></div>
+        <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
+      </div>
       <div id="crash" hidden role="status">
         <strong>Crash</strong>
         <div class="label">R Restart</div>

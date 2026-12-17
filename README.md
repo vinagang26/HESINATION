@@ -4,11 +4,19 @@ From this folder run `npm run dev` and open the local URL Vite prints.
 If you copy the project to another machine, run `npm ci` first.
 
 Runs start at 200 km/h with 68 metres of clear road ahead. Top speed is
-**325 km/h**. Extra power fades in above 200 km/h. From rest the car
-reaches 200 in 8.275 seconds and 325 in about 29 seconds.
+**325 km/h**. Extra power fades in above 200 km/h. From rest in Auto,
+the car reaches 200 in 8.275 seconds and 325 in about 29 seconds.
 Hold **W** to accelerate or **S** to brake. S takes priority. Release both
 to coast. Use **A / D** for continuous steering. Release to straighten
 at the current lateral position. Steering eases off near the guardrails.
+
+The game saves **Transmission** and **Assists** independently. Auto and
+Assists On are the defaults. Manual starts in fifth at 200 km/h. Press **E**
+to shift up or **Q** to shift down. The gearbox blocks downshifts that
+would exceed 7,200 RPM.
+With Assists Off, holding a hard turn above 150 km/h can slide the rear out.
+Tap the opposite direction to catch it. Short steering taps stay precise.
+
 Press **M** to mute or unmute all sound. Audio starts with the first driving
 key or click. The settings gear opens **SFX volume**, which adjusts close
 passes and engine reflections together. It leaves the engine and wind alone.
@@ -77,6 +85,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 
 - `handling.topSpeedKmh` sets the limiter. Keep `referenceKmh` fixed to
   preserve the original drag, steering, FOV and wind through `boostStartKmh`.
+- `handling.gearbox` sets each gear's redline speed, shift points and manual pull.
+- `handling.oversteer` sets the speed and steering thresholds, slide and recovery.
 - `laneCount` sets the highway width. The driving line is tuned for four lanes.
 - `traffic.cruiseKmh` sets the shared NPC speed. Keep it below the rolling start speed.
 - `traffic.sections` contains each duration range, density, margin, route

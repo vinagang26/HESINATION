@@ -86,6 +86,10 @@ async function start() {
   restart();
   window.addEventListener('keydown', event => {
     if (options.paused || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (options.driving.manual && !run.hit) {
+      if (event.code === 'KeyE') drive.shift(1);
+      if (event.code === 'KeyQ') drive.shift(-1);
+    }
     const choice = /^(?:Digit|Numpad)([0-4])$/.exec(event.code);
     if (choice) {
       forced = [null, 'easy', 'medium', 'hard', 'mix'][Number(choice[1])];
@@ -109,7 +113,7 @@ async function start() {
 
   function simulate(dt, elapsed) {
     const before = drive.distance;
-    drive.step(dt, input.state);
+    drive.step(dt, input.state, options.driving);
     run.step(dt, drive, drive.distance - before, elapsed);
     chase.update(dt, drive, run.hit ? [] : run.cars);
     if (run.hit) {

@@ -79,7 +79,10 @@ body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
 .controls .hints { justify-content: flex-end; }
 .points { grid-area: 4 / 1; position: relative; align-self: end; }
 .row, .speed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.85em; }
-.speed { grid-area: 4 / 2; align-self: end; }
+.instruments { grid-area: 4 / 2; align-self: end; text-align: right; }
+.speed { justify-content: flex-end; }
+#current-gear { font-size: 1.6em; font-weight: 800; font-style: italic; }
+#rpm { margin-left: 1em; display: inline-block; min-width: 4ch; }
 #speed { font-size: clamp(44px, 5.4vw, 96px); }
 #score { font-size: clamp(24px, 3vw, 54px); }
 #combo { font-size: clamp(16px, 1.7vw, 30px); }
@@ -158,6 +161,9 @@ input[type="range"]::-moz-range-thumb {
   background: white;
 }
 fieldset { min-width: 0; }
+.driving legend { float: left; padding: 12px 0; }
+.driving .caps { justify-content: flex-end; gap: 0 2em; }
+.driving + .driving { margin-bottom: 12px; }
 .caps label { position: relative; padding: 12px 0; }
 .caps input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 #settings footer { margin-top: 2em; }

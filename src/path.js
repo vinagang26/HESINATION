@@ -10,6 +10,7 @@ export function rollingDrive() {
   const drive = new Drive(handling, lateralLimit);
   drive.x = laneCenters[startLane];
   drive.speed = startSpeedKmh / 3.6;
+  drive.selectAutoGear();
   return drive;
 }
 

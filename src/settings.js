@@ -8,17 +8,25 @@ export function settings(onPause, onFov, onSfx) {
   const sfx = document.getElementById('sfx');
   const percent = document.getElementById('sfx-percent');
   const caps = panel.elements.fps;
+  const { transmission, assists } = panel.elements;
+  const driving = {};
+  const shifts = document.getElementById('shifts');
 
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (Number.isInteger(saved?.fov)) slider.value = saved.fov;
     if (Number.isInteger(saved?.sfx)) sfx.value = saved.sfx;
     if (Number.isInteger(saved?.fps)) caps.value = String(saved.fps);
+    if (saved?.transmission === 'manual') transmission.value = 'manual';
+    if (saved?.assists === 'off') assists.value = 'off';
   } catch {
     // Keep the HTML defaults when storage is unavailable or corrupt.
   }
 
   function apply() {
+    driving.manual = transmission.value === 'manual';
+    driving.assists = assists.value === 'on';
+    shifts.hidden = !driving.manual;
     const fov = slider.valueAsNumber;
     degrees.value = (fov > 0 ? '+' : '') + fov + '°';
     onFov(fov);
@@ -30,6 +38,7 @@ export function settings(onPause, onFov, onSfx) {
     apply();
     try {
       localStorage.setItem(storageKey, JSON.stringify({
+        transmission: transmission.value, assists: assists.value,
         fov: slider.valueAsNumber, fps: Number(caps.value), sfx: sfx.valueAsNumber,
       }));
     } catch {
@@ -55,6 +64,7 @@ export function settings(onPause, onFov, onSfx) {
   });
   apply();
   return {
+    driving,
     get paused() { return !panel.hidden; },
     get fps() { return Number(caps.value); },
   };

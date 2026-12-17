@@ -14,6 +14,16 @@ export const handling = {
   liftTime: 0.035,          // response when you release W
   brakeTime: 0.055,
 
+  gearbox: {
+    // Effective gear ratios expressed as road speed at redline, first to seventh.
+    redlineKmh: [66, 105, 146, 186, 225, 265, 353],
+    idleRpm: 900,
+    redlineRpm: 7200,
+    upshift: 0.965,       // fraction of current gear's redline
+    downshift: 0.78,      // fraction of lower gear's redline
+    fullPull: 0.92,       // fraction of redline for full manual thrust
+  },
+
   // Steering. Raise lateralSpeed for quicker lane changes.
   lateralSpeed: 6.5,       // m/s before speed-dependent limits
   highSpeedFade: 0.20,     // fraction of lateral speed removed at top speed (0–1)
@@ -23,6 +33,17 @@ export const handling = {
   lateralTime: 0.075,         // seconds of lag between steering and lateral motion
   lateralAccel: 19,        // m/s² limit on changes of lateral speed
   edgeCushion: 1.45,       // metres to ease off before a guardrail
+
+  oversteer: {
+    startKmh: 150,
+    fullKmh: 260,
+    breakaway: 0.86,      // smoothed steering demand, keeping taps below onset
+    buildTime: 0.15,
+    settleTime: 0.44,     // seconds to shed slip on release
+    catchTime: 0.065,     // faster recovery with opposite lock
+    yawDeg: 13,
+    drift: 0.55,          // extra sideways demand as a fraction of lateral speed
+  },
 
   // Visible steering and suspension travel.
   wheelLockDeg: 27,        // maximum front-wheel angle at rest
