@@ -2,6 +2,15 @@ const RAD = Math.PI / 180;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const damp = (from, to, time, dt) => to + (from - to) * Math.exp(-dt / time);
 
+// Stretch only the upper part of the response curve. The quadratic correction
+// starts with zero slope, so steering, wind and camera keep their original
+// values and rate of change at the start of the extra power band.
+export function responseKmh(kmh, tune) {
+  const range = Math.max(0.01, tune.topSpeedKmh - tune.boostStartKmh);
+  const progress = clamp((kmh - tune.boostStartKmh) / range, 0, 1);
+  return kmh - (tune.topSpeedKmh - tune.referenceKmh) * progress ** 2;
+}
+
 // Local road coordinates: +x is right, distance always advances down the road.
 // Call step at a fixed timestep. All linear units are metres, angles are radians.
 export class Drive {
@@ -25,10 +34,17 @@ export class Drive {
     this.throttle = damp(this.throttle, gas ? 1 : 0, gas ? t.throttleTime : t.liftTime, dt);
     this.brake = damp(this.brake, input.brake ? 1 : 0, t.brakeTime, dt);
 
-    // Launch on traction, then on power. Balance drag against thrust at top speed.
-    const thrust = Math.min(t.launchAcceleration, t.powerPerTon / Math.max(this.speed, 0.1));
-    const topThrust = Math.min(t.launchAcceleration, t.powerPerTon / top);
-    const drag = t.rollingResistance + (topThrust - t.rollingResistance) * (this.speed / top) ** 2;
+    // Keep drag independent of the limiter, including when coasting or braking.
+    // Blend in enough high-speed power to actually reach the cap under load.
+    const reference = t.referenceKmh / 3.6;
+    const aero = Math.min(t.launchAcceleration, t.powerPerTon / reference) - t.rollingResistance;
+    const drag = t.rollingResistance + aero * (this.speed / reference) ** 2;
+    const topDrag = t.rollingResistance + aero * (top / reference) ** 2;
+    const extraPower = Math.max(0, top * (topDrag + t.limiterPull) - t.powerPerTon);
+    const start = t.boostStartKmh / 3.6;
+    const u = clamp((this.speed - start) / Math.max(0.01, top - start), 0, 1);
+    const power = t.powerPerTon + extraPower * u * u * (3 - 2 * u);
+    const thrust = Math.min(t.launchAcceleration, power / Math.max(this.speed, 0.1));
     const force = thrust * this.throttle - drag - t.engineBraking * (1 - this.throttle)
       - t.brakeDeceleration * this.brake;
     this.speed = clamp(this.speed + force * dt, 0, top);
@@ -40,7 +56,8 @@ export class Drive {
     this.turn = damp(this.turn, direction, unwind ? t.returnTime : t.turnInTime, dt);
     const turnScale = Math.max(0.01, t.lateralSpeed) / Math.sin(t.maxHeadingDeg * RAD);
     const authority = this.speed / Math.hypot(this.speed, turnScale);
-    const maxSide = t.lateralSpeed * authority * (1 - t.highSpeedFade * (this.speed / top) ** 2);
+    const fade = responseKmh(this.speed * 3.6, t) / t.referenceKmh;
+    const maxSide = t.lateralSpeed * authority * (1 - t.highSpeedFade * fade ** 2);
     const target = this.turn * maxSide;
     const requested = damp(this.lateralSpeed, target, t.lateralTime, dt);
     const impulse = t.lateralAccel * dt;

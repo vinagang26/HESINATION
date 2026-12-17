@@ -1,3 +1,5 @@
+import { responseKmh } from './drive.js';
+
 // Synthetic V8 and air noise. No audio samples or changes to vehicle physics.
 export class DriveSound {
   constructor(tune) {
@@ -106,7 +108,7 @@ export class DriveSound {
     const launch = t.idleRpm + (t.launchRpm - t.idleRpm) * drive.throttle;
     const rpm = Math.min(t.redlineRpm, Math.max(launch, t.redlineRpm * kmh / speeds[gear]));
     const revs = (rpm - t.idleRpm) / (t.redlineRpm - t.idleRpm);
-    const speed = Math.min(1, kmh / drive.tune.topSpeedKmh);
+    const speed = Math.min(1, responseKmh(kmh, drive.tune) / drive.tune.referenceKmh);
 
     const now = ctx.currentTime;
     const smooth = (param, value, time = t.levelTime) => param.setTargetAtTime(value, now, time);

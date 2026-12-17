@@ -4,12 +4,12 @@ import { Box3, Frustum, Matrix4, Scene } from 'three';
 import { camera, traffic, handling, rules, wind } from '../src/config.js';
 import { Chase } from '../src/chase.js';
 import { fleet } from '../src/vehicles.js';
-import { types } from '../src/scatter.js';
-import { Traffic } from '../src/traffic.js';
+import { joinBuffer, types } from '../src/scatter.js';
+import { approachMetres, Traffic } from '../src/traffic.js';
 import { rollingDrive, sampleHz } from '../src/path.js';
 import { pathOverlay } from '../src/pathOverlay.js';
 import { Sections } from '../src/sections.js';
-import { laneCenters, laneWidth } from '../src/highway.js';
+import { laneCenters, laneWidth, lateralLimit } from '../src/highway.js';
 
 const dt = 1 / 120;
 const seeds = Number(process.env.TRAFFIC_SEEDS ?? 24);
@@ -17,9 +17,10 @@ function random(seed) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
 }
 
-function start(seed, speed, name) {
+function start(seed, speed, name, throttle = 0) {
   const drive = rollingDrive();
   drive.speed = speed / 3.6;
+  drive.throttle = throttle;
   const run = new Traffic(random(seed), name, drive);
   function step(input) {
     const before = drive.distance;
@@ -53,7 +54,7 @@ function checkRoutes(fork) {
   assert.ok(cars.every(c => Number.isFinite(c.x) && Number.isFinite(c.at)));
   for (const c of cars) {
     const offset = Math.abs(c.x - laneCenters[c.lane]);
-    assert.ok(offset <= 0.18 + 1e-6);
+    assert.ok(offset <= traffic.laneOffset + 1e-6);
     assert.ok(offset + c.type.width / 2 + 0.09 < laneWidth / 2); // include mirrors
   }
   const sorted = cars.toSorted((a, b) => a.at - b.at);
@@ -79,11 +80,68 @@ function checkRoutes(fork) {
   }
 }
 
+// Replay only the steering inputs. The live game owns speed, position, timing,
+// traffic generation and collision checks across every junction.
+for (const name of [...traffic.order, 'mix', null]) test((name ?? 'auto') + ' survives sustained 325 km/h', t => {
+  const seconds = name === null ? 60 : name === 'mix' ? 30 : traffic.sections[name].duration[1];
+  const seen = new Set();
+  let count = 0;
+  for (let seed = 1; seed <= seeds; seed++) {
+    const { drive, run, step } = start(seed, 325, name, 1);
+    let fork = run.forks[0];
+    while (run.clock.time < seconds) {
+      seen.add(fork.profile.name);
+      for (const { input } of fork.fast.points) {
+        assert.ok(input.gas && !input.brake);
+        for (let i = 0; i < 120 / sampleHz; i++) {
+          step(input);
+          assert.equal(drive.speed, 325 / 3.6);
+          assert.ok(!run.hit, 'seed ' + seed + ' at ' + run.clock.time + ' s');
+        }
+      }
+      count++;
+      fork = run.forks[run.forks.indexOf(fork) + 1];
+    }
+  }
+  if (!name) assert.equal(seen.size, traffic.order.length);
+  t.diagnostic(count + ' full-throttle forks in ' + seeds + ' runs of at least ' + seconds + ' s');
+});
+
+test('top-speed passes pay once after bumper clearance and chain within the time window', () => {
+  const { drive, run, step } = start(19, handling.topSpeedKmh, 'easy', 1);
+  const type = types[0];
+  const side = (rules.playerWidth + type.width) / 2;
+  const rear = (rules.playerLength + type.length) / 2;
+  // First pass enters the scoring window partway through a tick as we
+  // steer away. At the end of that tick it will already be too wide.
+  drive.lateralSpeed = -4;
+  const first = { type, at: type.length / 2 + 0.05, x: drive.x + side + rules.nearGap - 0.015 };
+  const second = { type, at: 13, x: drive.x + side + 0.4 };
+  const wide = { type, at: 23, x: drive.x + side + 1.5 };
+  const pack = [first, second, wide];
+  for (const car of pack) Object.assign(car, { ahead: car.at, closest: Infinity });
+  run.cars.unshift(...pack);
+  for (let i = 0; i < 90; i++) {
+    step({ gas: true });
+    assert.ok(!run.hit);
+    if (i === 0) assert.ok(first.x - drive.x > side + rules.nearGap);
+    const expected = run.distance <= first.at + rear ? 0 : run.distance <= second.at + rear ? 1 : 2;
+    assert.equal(run.combo, expected);
+    assert.equal(run.score, expected === 2 ? 3 * rules.points : expected * rules.points);
+  }
+  assert.ok(pack.every(c => c.passed));
+  assert.equal(run.award, 2 * rules.points);
+  // Coast with the pack to expire the clock without another encounter.
+  for (let i = 0; i < rules.comboSeconds / dt; i++) run.step(dt, drive, traffic.cruiseKmh / 3.6 * dt);
+  assert.equal(run.combo, 0);
+  assert.equal(run.score, 3 * rules.points);
+});
+
 test('continuous route choices, including automatic transitions at different launch speeds', t => {
   let total = 0;
   const sections = new Set();
   for (let seed = 1; seed <= seeds; seed++) {
-    const game = start(seed, [200, 235, 260, 285][seed % 4], null);
+    const game = start(seed, [200, 235, 260, handling.topSpeedKmh][seed % 4], null);
     const { run } = game;
     let fork = run.forks[0];
     for (let i = 0; i < 14; i++) {
@@ -122,7 +180,7 @@ for (const name of traffic.order) test(name + ' balances usable lanes, density a
   let samples = 0, cars = 0, metres = 0, brakeCount = 0, time = 0;
   let straight = 0, independent = 0;
   for (let seed = 1; seed <= seeds; seed++) {
-    const game = start(seed, [200, 240, 285][seed % 3], name);
+    const game = start(seed, [200, 240, handling.topSpeedKmh][seed % 3], name);
     const { run } = game;
     let fork = run.forks[0];
     for (let i = 0; i < 6; i++) {
@@ -158,8 +216,8 @@ for (const name of traffic.order) test(name + ' balances usable lanes, density a
     }
   }
   const density = cars * 100 / metres;
-  // Measured on the 180 km/h checkpoint after the initial approach.
-  const baseline = { easy: 1.69, medium: 1.83, hard: 2.50 }[name];
+  // Easy now has to cover three dividers even at full throttle.
+  const baseline = { easy: 2.4, medium: 1.83, hard: 2.50 }[name];
   assert.ok(Math.abs(cars / time - baseline) < 0.1 * baseline);
   const percent = open.map(n => +(100 * n / samples).toFixed(1));
   const total = visits.reduce((a, b) => a + b, 0);
@@ -175,10 +233,82 @@ for (const name of traffic.order) test(name + ' balances usable lanes, density a
   } else assert.equal(brakeCount, 0);
 });
 
+// Check every possible straight entry into the generated road, including
+// joins. At zero yaw the four collision axes reduce to two intervals.
+function longestOpening(cars, x, end) {
+  let clearFrom = approachMetres(handling.topSpeedKmh);
+  let longest = 0;
+  for (const { at, x: other, type } of cars) {
+    if (Math.abs(x - other) >= (rules.playerWidth + type.width) / 2 - 2 * rules.sideInset) continue;
+    const reach = (rules.playerLength + type.length) / 2 - 2 * rules.endInset;
+    longest = Math.max(longest, at - reach - clearFrom);
+    clearFrom = Math.max(clearFrom, at + reach);
+  }
+  return Math.max(longest, end - clearFrom) / ((handling.topSpeedKmh - traffic.cruiseKmh) / 3.6);
+}
+
+test('divider and edge openings stay bounded across forks and sections', t => {
+  const dividers = laneCenters.slice(1).map(x => x - laneWidth / 2);
+  let split = 0, edge = 0;
+  for (const name of [...traffic.order, 'mix', null]) {
+    for (let seed = 1; seed <= seeds; seed++) {
+      const { run, drive } = start(seed, handling.topSpeedKmh, name);
+      // Extend without retiring cars, so the test sees both sides of every join.
+      while (run.forks.length < 6) {
+        const last = run.forks.at(-1);
+        run.clock.advance(last.arrival + last.seconds - run.clock.time);
+        run.distance = last.end;
+        run.fill(drive);
+      }
+      const end = run.forks.at(-1).end - joinBuffer;
+      for (const x of dividers) {
+        split = Math.max(split, longestOpening(run.cars, x, end));
+        assert.ok(split <= traffic.maxSplitSeconds, name + ' seed ' + seed + ' x=' + x);
+      }
+      for (const x of [-lateralLimit, lateralLimit]) {
+        edge = Math.max(edge, longestOpening(run.cars, x, end));
+        assert.ok(edge <= traffic.maxEdgeSeconds, name + ' seed ' + seed + ' x=' + x);
+      }
+    }
+  }
+  t.diagnostic('Longest clear intervals in seconds: divider ' + split.toFixed(4) + ', edge ' + edge.toFixed(4));
+});
+
+test('a short split can still pass both cars at full throttle in each section', () => {
+  for (const name of traffic.order) {
+    let passed = false;
+    for (let seed = 1; seed <= 24 && !passed; seed++) {
+      const { drive, run, step } = start(seed, handling.topSpeedKmh, name);
+      while (run.forks.length < 6) {
+        run.distance = run.forks.at(-1).end;
+        run.fill(drive);
+      }
+      for (let i = 1; i < run.cars.length; i++) {
+        const a = run.cars[i - 1], b = run.cars[i];
+        if (Math.abs(a.lane - b.lane) !== 1 || b.at - a.at >= (a.type.length + b.type.length) / 2) continue;
+        // Start just behind an overlapping pair, with room for both bumpers.
+        const x = (laneCenters[a.lane] + laneCenters[b.lane]) / 2;
+        if (run.cars.some(c => c.at > a.at - 10 && c.at < b.at + 10 &&
+            Math.abs(c.x - x) < (rules.playerWidth + c.type.width) / 2)) continue;
+        drive.x = x;
+        drive.throttle = 1;
+        run.distance = a.at - 5;
+        for (const car of run.cars) car.ahead = car.at - run.distance;
+        while (!run.hit && run.distance < b.at + 5) step({ gas: true });
+        assert.equal(run.hit, null);
+        assert.ok(a.passed && b.passed);
+        passed = true;
+        break;
+      }
+    }
+    assert.ok(passed, name);
+  }
+});
+
 test('Mix changes level at each completed stretch and keeps all routes playable', () => {
   const seen = new Set();
   for (let seed = 1; seed <= seeds; seed++) {
-    const game = start(seed, [200, 240, 285][seed % 3], 'mix');
+    const game = start(seed, [200, 240, handling.topSpeedKmh][seed % 3], 'mix');
     const { run } = game;
     let f = run.forks[0], previous;
     for (let i = 0; i < 8; i++) {
@@ -197,7 +327,7 @@ test('Mix changes level at each completed stretch and keeps all routes playable'
 
 test('every branch can feed every next branch without a lateral reset', () => {
   for (let seed = 1; seed <= seeds; seed++) {
-    const game = start(seed, [200, 250, 285][seed % 3], traffic.order[seed % 3]);
+    const game = start(seed, [200, 250, handling.topSpeedKmh][seed % 3], traffic.order[seed % 3]);
     const { run } = game;
     // At high closing speeds the first fork alone can span the lookahead.
     run.distance = run.forks[0].end;
@@ -270,17 +400,17 @@ test('manual controls and L overlay expose all alternatives without connecting s
     assert.ok(run.cars[0].ahead >= traffic.firstMetres);
     line.update(run);
     const { groups, attributes } = line.geometry;
-    assert.ok(groups.length >= traffic.sections[run.section].routes);
+    assert.ok(groups.length >= 3);
     const last = groups.at(-1);
     assert.ok(-attributes.position.getZ((last.start + last.count) / 3 + 1) > 58);
   }
 });
 
-test('slow re-entry leaves room for both Easy dividers', () => {
-  for (const seed of [1649, 2439, 2534]) {
+test('re-entry leaves room for both Easy dividers', () => {
+  for (const seed of [1395, 1649, 2260, 2439, 2534, 2546]) {
     const rng = random(seed * 17791);
     const drive = rollingDrive();
-    drive.speed = (140.1 + 145 * rng()) / 3.6;
+    drive.speed = (traffic.cruiseKmh + 0.1 + (handling.topSpeedKmh - traffic.cruiseKmh - 0.1) * rng()) / 3.6;
     drive.x = 15 * rng() - 7.5;
     const run = new Traffic(rng, null, drive);
     checkRoutes(run.forks[0]);

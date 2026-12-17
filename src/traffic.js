@@ -6,6 +6,11 @@ import { joinBuffer, scatter, types } from './scatter.js';
 
 const longest = Math.max(...types.map(t => t.length));
 
+export function approachMetres(kmh) {
+  const closing = kmh - traffic.cruiseKmh;
+  return traffic.firstMetres * Math.max(1, closing / (handling.referenceKmh - traffic.cruiseKmh));
+}
+
 // Bound camera-space depth over the whole road, including pan, tilt and
 // suspension travel. Behind the eye or past the far plane is safe at any
 // aspect ratio and FOV. Allow five more metres beyond the longest bumper.
@@ -89,23 +94,30 @@ export class Traffic {
         profile.density = (profile.density + blend.density) / 2;
         profile.margin = (profile.margin + blend.margin) / 2;
       }
+      const from = prev ? start - joinBuffer : start + approachMetres(driver.speed * 3.6);
       let plan;
-      // On a busy road compare several feasible plans. Do not close off
-      // the shoulders to force a particular braking manoeuvre.
+      // Compare feasible plans on a busy road. Shorter split limits can
+      // leave too little space for Easy's extra metre of side clearance.
       let best = Infinity, choices = 0;
       for (let i = 0; i < 100; i++) {
-        const candidate = fork(this.random, driver, start, profile, lead, duration);
-        if (candidate && scatter(this.random, prev, candidate, prev ? start - joinBuffer : start + traffic.firstMetres)) {
+        const candidate = fork(this.random, driver, start, profile, lead, duration, prev?.fast);
+        if (candidate && scatter(this.random, prev, candidate, from)) {
           if (candidate.cost < best) {
             best = candidate.cost;
             plan = candidate;
           }
           if (++choices >= (profile.name === 'hard' ? 5 : 1) || best <= 0) break;
         } else if (!plan && i % 8 === 7) {
-          duration += 0.35;
+          // Vary the rhythm first. If short forks repeatedly fail, allow
+          // the longest turn in this section's timing range.
+          const timing = i >= 31 ? profile.timing[1] : between(profile.timing, this.random);
+          duration = profile.forkSeconds * timing;
+          if (traffic.maxSplitSeconds >= 1.5) continue;
+          if (i === 7) profile.margin = Math.min(profile.margin, traffic.sections.medium.margin);
+          if (i === 15) profile.margin = Math.min(profile.margin, traffic.sections.hard.margin);
         }
       }
-      if (!plan) throw new Error('Could not separate traffic routes');
+      if (!plan) throw new Error('Could not separate traffic routes in ' + profile.name);
       plan.arrival = arrival;
       this.forks.push(plan);
       this.cars.push(...plan.cars);
@@ -146,10 +158,15 @@ export class Traffic {
       }
       // A previously passed car can catch up under braking, but pays only once.
       if (car.passed) continue;
-      // Track the closest side-by-side clearance. The trailing bumper
-      // must pass cleanly before this car can pay out, once.
-      if (Math.abs(dz) <= car.type.length / 2 && before - dz >= dt * rules.minPassKmh / 3.6) {
-        const gap = Math.abs(dx) - (rules.playerWidth + car.type.width) / 2;
+      // At 325 km/h we close over 40 cm per tick. Sample both ends of
+      // the part of this tick spent alongside the NPC, including partial
+      // ticks at its bumpers. Only pay once our rear bumper clears.
+      const half = car.type.length / 2;
+      if (closing > 0 && closing >= dt * rules.minPassKmh / 3.6 && before >= -half && dz <= half) {
+        const lateral = drive.lateralSpeed * dt;
+        const enter = dx + lateral * Math.min(1, (half - dz) / closing);
+        const exit = dx + lateral * Math.max(0, (-half - dz) / closing);
+        const gap = Math.min(Math.abs(enter), Math.abs(exit)) - (rules.playerWidth + car.type.width) / 2;
         car.closest = Math.min(car.closest, gap);
       }
       if (dz < -(rules.playerLength + car.type.length) / 2) {

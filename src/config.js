@@ -1,9 +1,13 @@
 export const handling = {
   // Straight-line performance. Times are in seconds, where smaller = quicker.
-  topSpeedKmh: 285,
+  topSpeedKmh: 325,
+  // Keep the original drag, steering and sensory response through 200 km/h.
+  referenceKmh: 285,
+  boostStartKmh: 200,
+  limiterPull: 0.5,        // m/s² still available when the limiter engages
   launchAcceleration: 9.4,  // m/s² of launch thrust
   powerPerTon: 298,         // kW/t at the wheels. Affects high-speed pull.
-  rollingResistance: 0.38,  // m/s², plus aerodynamic drag derived from top speed
+  rollingResistance: 0.38,  // m/s², plus aerodynamic drag at the reference tune
   engineBraking: 0.65,      // extra m/s² when off the throttle
   brakeDeceleration: 10.6,  // m/s² in addition to drag
   throttleTime: 0.09,
@@ -82,7 +86,7 @@ export const sound = {
   noiseSeconds: 4,       // length of the stereo air loop
 
   // Audio-only automatic gearbox. Each entry is km/h at redline.
-  gearSpeedsKmh: [66, 105, 146, 186, 225, 265, 310],
+  gearSpeedsKmh: [66, 105, 146, 186, 225, 265, handling.topSpeedKmh / 0.92],
   upshift: 0.965,        // fraction of current gear's redline
   downshift: 0.78,       // fraction of lower gear's redline
   shiftTime: 0.14,       // seconds of reduced load during a shift
@@ -117,11 +121,19 @@ export const sound = {
 export const laneCount = 4;
 export const startSpeedKmh = 200;
 
+const cruiseKmh = 140;
+const closingKmh = handling.topSpeedKmh - cruiseKmh;
+const spacing = closingKmh / (handling.referenceKmh - cruiseKmh);
+
 export const traffic = {
-  cruiseKmh: 140,
+  cruiseKmh,
+  // Preserve time to first traffic and lookahead at maximum closing speed.
   firstMetres: 68,
-  viewDistance: 220,
-  laneOffset: 0.18,     // maximum deviation from lane centre in metres
+  viewDistance: Math.ceil(220 * spacing),
+  fullThrottleMargin: 0.2, // minimum planned side clearance on the extra line
+  laneOffset: 0.5,      // metres from lane centre (use at least 0.30 for blockers)
+  maxSplitSeconds: 1.5, // maximum clear time on a divider at top speed
+  maxEdgeSeconds: 5.6,  // steering limits, roughly one Easy fork
   chaos: 0.85,
   transitionSeconds: 4,
   approachSeconds: 1.85,
@@ -130,12 +142,12 @@ export const traffic = {
   order: ['easy', 'medium', 'hard'],
   hardInterval: [30, 60],  // seconds between starts
   // Durations and brake intervals in seconds, density per 100 m, clearances
-  // in metres. Density × planned closing speed preserves the encounter rate
-  // (~1.7 / 1.85 / 2.5 cars per second). Approach speeds are relative to traffic.
+  // in metres. Density × planned closing speed gives the encounter rate
+  // (~2.4 / 1.85 / 2.5 cars per second). Approach speeds are relative to traffic.
   sections: {
     easy: {
-      duration: [10, 15], density: 4.3, routes: 3, margin: 1,
-      forkSeconds: 5.6, brakeEvery: 0, approachKmh: 145,
+      duration: [10, 15], density: 6 / spacing, routes: 3, margin: 1,
+      forkSeconds: 5.6, brakeEvery: 0, approachKmh: closingKmh,
       timing: [0.87, 1.2],
     },
     medium: {

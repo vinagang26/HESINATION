@@ -1,3 +1,4 @@
+import { responseKmh } from './drive.js';
 import { MathUtils, PerspectiveCamera } from 'three';
 
 function vibration(phase, [weight, first, second]) {
@@ -36,8 +37,9 @@ export class Chase {
     const follow = (value, target, time) =>
       time <= 0 ? target : MathUtils.damp(value, target, 1 / time, dt);
     const kmh = drive.speed * 3.6;
-    const top = drive.tune.topSpeedKmh;
-    this.speedFactor = follow(this.speedFactor, MathUtils.smoothstep(kmh, 0, top), t.speedTime);
+    const response = responseKmh(kmh, drive.tune);
+    const top = drive.tune.referenceKmh;
+    this.speedFactor = follow(this.speedFactor, MathUtils.smoothstep(response, 0, top), t.speedTime);
     this.x = follow(this.x, drive.x, t.followTime);
     this.pan = follow(this.pan, drive.lateralSpeed / drive.tune.lateralSpeed, t.aimTime);
 
@@ -53,7 +55,7 @@ export class Chase {
     this.braking = follow(this.braking, brake, t.surgeTime);
     this.surge = follow(this.surge, drive.throttle * t.throttleBack - brake * t.brakeIn, t.surgeTime);
 
-    this.windStrength = MathUtils.smoothstep(kmh, wind.startKmh, top);
+    this.windStrength = MathUtils.smoothstep(response, wind.startKmh, top);
     this.phase += dt * wind.shakeHz * Math.PI * 2;
     const amplitude = this.windStrength * wind.shake;
     const dx = amplitude * vibration(this.phase, wind.shakeX);
