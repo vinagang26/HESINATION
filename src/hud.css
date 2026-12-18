@@ -78,6 +78,8 @@ body:has(#settings.preview:not([hidden])) canvas { opacity: 0.84; }
   line-height: 1.9;
 }
 .controls .hints { justify-content: flex-end; }
+#hide-hud { pointer-events: auto; white-space: nowrap; }
+#hud.hud-hidden > :not(#crash) { visibility: hidden; }
 .points { grid-area: 4 / 1; position: relative; align-self: end; }
 .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.85em; }
 

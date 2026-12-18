@@ -1,7 +1,11 @@
-import { Group, Quaternion, Vector3 } from 'three';
+import {
+  BufferAttribute, BufferGeometry, DoubleSide, Group, Line, LineBasicMaterial,
+  Mesh, MeshBasicMaterial, Quaternion, Vector3,
+} from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 import { cockpit, lights } from './config.js';
+import { setupHands } from './hands.js';
 
 // The shared LightA texture puts the rear LED strips in the first strip of
 // UV1. Split their indexed triangles into a separate draw using the same maps.
@@ -28,16 +32,93 @@ function isolateBrakeLights(mesh) {
   return brake;
 }
 
+// The wheel pieces occupy contiguous vertex ranges in the shipped GLB.
+// Check both sides of each seam before moving any triangles.
+function splitPart(mesh, first, limit, startTriangle, endTriangle) {
+  const geometry = mesh.geometry;
+  const indices = geometry.index.array;
+  const start = startTriangle * 3, end = endTriangle * 3;
+  if (indices.length < end || indices.some((v, i) =>
+    (v >= first && v < limit) !== (i >= start && i < end))) {
+    throw new Error('AMG steering wheel geometry changed');
+  }
+
+  // Keep the original vertex coordinates so zero steer is exactly identity.
+  const split = new BufferGeometry();
+  for (const [name, attr] of Object.entries(geometry.attributes)) {
+    const size = attr.itemSize;
+    const data = attr.array.subarray(first * size, limit * size);
+    split.setAttribute(name, new BufferAttribute(data, size, attr.normalized));
+  }
+  split.setIndex(new BufferAttribute(indices.subarray(start, end).map(v => v - first), 1));
+  split.computeBoundingBox();
+  split.computeBoundingSphere();
+  const rest = new indices.constructor(indices.length - (end - start));
+  rest.set(indices.subarray(0, start));
+  rest.set(indices.subarray(end), start);
+  geometry.setIndex(new BufferAttribute(rest, 1));
+
+  const part = new Mesh(split, mesh.material);
+  part.castShadow = mesh.castShadow;
+  part.receiveShadow = mesh.receiveShadow;
+  return part;
+}
+
+function isolateSteeringWheel(interior, coloured, badges) {
+  // Mesh 27 includes the controls and rear collar. The fixed column has
+  // its own end cap. Meshes 20 and 16 share the same local coordinates.
+  const wheel = splitPart(interior, 29806, 34802, 38672, 46014);
+  wheel.name = 'AMG steering wheel';
+  // The blended cabin sorts behind the camera and draws after the wheel.
+  // Protect the rim from that pass while preserving the texture's cutouts.
+  wheel.material = interior.material.clone();
+  wheel.material.depthWrite = true;
+  wheel.material.alphaTest = 0.01;
+  wheel.add(splitPart(coloured, 13718, 13942, 17808, 18060)); // centre star
+  wheel.add(splitPart(badges, 0, 97, 0, 89)); // lower spoke
+  interior.add(wheel);
+
+  // Opposite ends of the badge and rear collar diameters in mesh 27.
+  // Their centres define the shaft even though the rim has a flat bottom.
+  const point = i => new Vector3().fromBufferAttribute(interior.geometry.attributes.position, i);
+  wheel.pivot = point(34313).lerp(point(34352), 0.5);
+  const collar = point(34748).lerp(point(34771), 0.5);
+  const axis = wheel.pivot.clone().sub(collar).normalize();
+
+  const parts = [wheel, ...wheel.children];
+  const materials = parts.map(part => part.material);
+  let tint, guide;
+  function toggleWheelDebug() {
+    if (!guide) {
+      tint = new MeshBasicMaterial({ color: 0xff00ff, side: DoubleSide, toneMapped: false, fog: false });
+      const endpoints = [-0.35, 0.25].map(d => wheel.pivot.clone().addScaledVector(axis, d));
+      guide = new Line(new BufferGeometry().setFromPoints(endpoints), new LineBasicMaterial({
+        transparent: true, depthTest: false, depthWrite: false, toneMapped: false, fog: false,
+      }));
+      guide.name = 'AMG steering axis';
+      guide.renderOrder = 100;
+      guide.visible = false;
+      interior.add(guide);
+    }
+    guide.visible = !guide.visible;
+    parts.forEach((part, i) => { part.material = guide.visible ? tint : materials[i]; });
+  }
+  return { wheel, axis, toggleWheelDebug };
+}
+
 const up = new Vector3(0, 1, 0);
 
 export async function loadAMG(scene) {
-  const { scene: model } = await new GLTFLoader().loadAsync(
-    import.meta.env.BASE_URL + 'models/AMG-Black-Series.glb'
-  );
-  return setupAMG(scene, model);
+  const loader = new GLTFLoader();
+  const models = import.meta.env.BASE_URL + 'models/';
+  const [car, gloves] = await Promise.all([
+    loader.loadAsync(models + 'AMG-Black-Series.glb'),
+    loader.loadAsync(models + 'hand_with_gloves.glb'),
+  ]);
+  return setupAMG(scene, car.scene, gloves.scene);
 }
 
-export function setupAMG(scene, model) {
+export function setupAMG(scene, model, gloves) {
   // Correct the FBX centimetre transform without editing the supplied file.
   const car = new Group();
   model.scale.setScalar(100);
@@ -47,12 +128,15 @@ export function setupAMG(scene, model) {
   scene.add(car);
 
   const glass = [];
-  let brakeLights, lenses;
+  let brakeLights, lenses, interior, coloured, badges;
   model.traverse(mesh => {
     if (!mesh.isMesh) return;
     const m = mesh.material;
     mesh.castShadow = !m.transparent;
     mesh.receiveShadow = true;
+    if (m.name.includes('InteriorA')) interior = mesh;
+    if (mesh.name.startsWith('merColoured_')) coloured = mesh;
+    if (m.name.includes('BadgeA')) badges = mesh;
     // Both panes share one material, so the second already has transmission off.
     if (m.name.includes('Window')) glass.push(mesh);
     if (m.transmission) {
@@ -83,6 +167,9 @@ export function setupAMG(scene, model) {
       m.clearcoatRoughness = 0.12;
     }
   });
+
+  const { wheel: steeringWheel, axis, toggleWheelDebug } = isolateSteeringWheel(interior, coloured, badges);
+  const poseHands = gloves && setupHands(gloves, steeringWheel, axis);
 
   // Only the sprung body leans. The original hubs stay on the road.
   const axle = model.getObjectByName('_rootJoint');
@@ -122,7 +209,7 @@ export function setupAMG(scene, model) {
   }
 
   const steering = new Quaternion();
-  function moveCar(drive) {
+  function moveCar(drive, inside = false) {
     positionEye();
     brakeLights.emissiveIntensity = lights.running + (lights.braking - lights.running) * drive.brake;
     lenses.emissiveIntensity = lights.lensGlow * drive.brake;
@@ -131,6 +218,12 @@ export function setupAMG(scene, model) {
     car.rotation.y = -drive.yaw;
     body.rotation.set(-drive.pitch, 0, -drive.roll);
     steering.setFromAxisAngle(up, -drive.steer);
+    if (inside) {
+      const lock = drive.tune.wheelLockDeg;
+      const angle = lock ? -drive.steer * cockpit.wheelLockDeg / lock : 0;
+      steeringWheel.quaternion.setFromAxisAngle(axis, angle);
+      poseHands?.(true, angle);
+    } else poseHands?.(false);
     for (const wheel of wheels) {
       const { hub, radius, rest, caliper, caliperRest } = wheel;
       hub.quaternion.copy(rest);
@@ -141,5 +234,5 @@ export function setupAMG(scene, model) {
       hub.rotateX(drive.travel / radius);
     }
   }
-  return { moveCar, driverAnchor, glass };
+  return { moveCar, driverAnchor, glass, toggleWheelDebug };
 }

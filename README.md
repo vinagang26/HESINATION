@@ -149,3 +149,13 @@ The [2021 Mercedes-Benz AMG GT Black Series](https://sketchfab.com/3d-models/202
 by Ddiaz Design is supplied under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 The original GLB is unchanged. The renderer adjusts scale, orientation,
 materials and animation at runtime.
+
+Press **C** for cockpit view. The gloved hands hold the wheel near 10 and 2
+and change grips one at a time on tight turns. **K** highlights the steering
+wheel and its axis for inspection. Press **U** to hide or restore the HUD.
+
+[Hand With Gloves](https://sketchfab.com/3d-models/hand-with-gloves-5a6a434b8ec943ffacc581358781eecb)
+by [JUST](https://sketchfab.com/teenjust500) is supplied under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original
+GLB is unchanged. The game uses the gloves and sleeves, poses the fingers
+and solves the arm movement at runtime.

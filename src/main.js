@@ -49,12 +49,13 @@ async function start() {
   const moveRoad = buildHighway(scene);
   const moveTraffic = fleet(scene);
   const line = pathOverlay(scene);
-  const [{ moveCar, driverAnchor, glass }] = await Promise.all([loadAMG(scene), instruments]);
+  const [{ moveCar, driverAnchor, glass, toggleWheelDebug }] = await Promise.all([loadAMG(scene), instruments]);
   const seat = new Cockpit(cockpit, driverAnchor);
   // Preview the same fraction of a turn without advancing the live head motion.
   const preview = Object.create(seat);
   let lookFraction = 0;
   const cameraKey = 'hesination.camera';
+  const hud = document.getElementById('hud');
   let inside = false, showLine = false;
   try {
     inside = localStorage.getItem(cameraKey) === 'cockpit';
@@ -64,10 +65,16 @@ async function start() {
 
   function selectView() {
     for (const pane of glass) pane.visible = !inside;
-    line.visible = showLine && !inside;
+    line.visible = showLine && !inside && !hud.classList.contains('hud-hidden');
     dirty = true;
   }
   selectView();
+
+  function toggleHUD() {
+    hud.classList.toggle('hud-hidden');
+    selectView();
+  }
+  document.getElementById('hide-hud').addEventListener('click', toggleHUD);
 
   function resize() {
     dirty = true;
@@ -126,6 +133,8 @@ async function start() {
       }
     }
     if (event.code === 'KeyF') toggleStats();
+    if (event.code === 'KeyK') toggleWheelDebug();
+    if (event.code === 'KeyU') toggleHUD();
     if (event.code === 'KeyC') {
       inside = !inside;
       selectView();
@@ -173,7 +182,7 @@ async function start() {
     }
     moveRoad(drive.distance);
     moveTraffic(run.cars);
-    moveCar(drive);
+    moveCar(drive, inside);
     if (line.visible) line.update(run);
     showHUD(drive, run, (options.paused ? pausedAt : time) >= restartAt);
     dirty = false;
@@ -187,7 +196,7 @@ async function start() {
   }
   frame(performance.now());
   status.remove();
-  document.getElementById('hud').hidden = false;
+  hud.hidden = false;
   renderer.setAnimationLoop(frame);
 }
 

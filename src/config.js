@@ -95,6 +95,49 @@ export const camera = {
 };
 
 export const cockpit = {
+  wheelLockDeg: 140,   // Steering wheel angle each way at full front-wheel lock.
+  hands: {
+    gloveLength: 0.195, // Metres from the wrist crease to the extended gloved middle fingertip.
+    gloveWidth: 0.79, // Width and thickness relative to the supplied glove.
+    sleeveWidth: 0.58, // Forearm and sleeve thickness relative to the supplied model.
+    gloveTint: [0.052, 0.069, 0.095], // Linear RGB multipliers for black leather over the glove texture.
+    sleeveTint: [0.18, 0.18, 0.24], // Linear RGB multipliers for charcoal over the sleeve texture.
+    left: {
+      angleDeg: -70, // Degrees clockwise from twelve o'clock, negative on the left.
+      offset: 0.015, // Metres toward the driver before wrapping the palm around the rim.
+      wrapDeg: 47, // Rotate the grip around the rim tube to bring the wrist down and inward.
+      rollDeg: 2, // Roll the hand about its palm contact point in degrees.
+      tiltDeg: 34, // Raise the fingers relative to the wrist in degrees.
+      elbow: [-0.085, -0.27, 0.32], // Lap point in metres right, up and toward the driver from the hub.
+    },
+    right: {
+      angleDeg: 70, // Degrees clockwise from twelve o'clock, positive on the right.
+      offset: 0.015, // Metres toward the driver before wrapping the palm around the rim.
+      wrapDeg: 47, // Rotate the grip around the rim tube to bring the wrist down and inward.
+      rollDeg: 2, // Roll the hand about its palm contact point in degrees.
+      tiltDeg: 34, // Raise the fingers relative to the wrist in degrees.
+      elbow: [0.085, -0.27, 0.32], // Lap point in metres right, up and toward the driver from the hub.
+    },
+    curl: {
+      thumb: [42, 21, 10], // Thumb bend in degrees from the base to the tip.
+      index: [0, 25, 56, 40], // Index joints in degrees from the palm to the tip.
+      middle: [0, 39, 64, 44], // Middle joints in degrees from the palm to the tip.
+      ring: [0, 50, 64, 42], // Ring joints in degrees from the palm to the tip.
+      pinky: [0, 54, 59, 40], // Little finger joints in degrees from the palm to the tip.
+    },
+    thumbTwistDeg: -28, // Turn the thumb pad toward the front of the rim in degrees.
+    spreadDeg: [56, 7, -1, -5, -12], // Finger spread at the palm from thumb to little finger.
+    regrip: {
+      startDeg: 60, // Wheel angle where the descending hand starts to release.
+      switchDeg: 96, // Wheel angle where the other hand takes its turn.
+      endDeg: 138, // Wheel angle where both hands have closed again.
+      stepDeg: [73, 146], // Degrees around the rim for the first and second grip changes.
+      lift: 0.047, // Metres to lift the palm clear of the rim.
+      pull: [0.040, 0.040], // Metres toward the driver during each grip change.
+      fingerCurl: 0.35, // Fraction of the closed finger bend during release.
+      thumbCurl: 1.08, // Thumb bend multiplier while clearing the spoke.
+    },
+  },
   eyeRight: -0.425,    // Metres right of the car centre, negative moves left.
   eyeUp: 1.020,        // Metres above the road at rest.
   eyeForward: -0.610,  // Metres forward of the car centre, negative moves back.
