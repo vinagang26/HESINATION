@@ -1,10 +1,11 @@
-import { camera, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
+import { camera, cockpit, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
 import { halfWidth } from './highway.js';
 import { fork, rollingDrive, sampleHz } from './path.js';
 import { between, Sections } from './sections.js';
 import { joinBuffer, scatter, types } from './scatter.js';
 
 const longest = Math.max(...types.map(t => t.length));
+const roadSpan = Math.hypot(2 * halfWidth, Math.max(...types.map(t => t.height)));
 
 export function approachMetres(kmh) {
   const closing = kmh - traffic.cruiseKmh;
@@ -14,17 +15,31 @@ export function approachMetres(kmh) {
 // Bound camera-space depth over the whole road, including pan, tilt and
 // suspension travel. Behind the eye or past the far plane is safe at any
 // aspect ratio and FOV. Allow five more metres beyond the longest bumper.
-function recycleLimits() {
+function recycleLimits(inside) {
   const pan = Math.abs(camera.panDeg) * Math.PI / 180;
   const tilt = Math.abs(camera.tiltDeg) * Math.PI / 180;
   const depth = Math.cos(pan) * Math.cos(tilt);
   const sweep = (2 * halfWidth + wind.shake) * Math.sin(pan)
     + (camera.height + camera.rise + wind.shake) * Math.sin(tilt);
   const buffer = longest / 2 + 5 + sweep / depth;
-  return {
+  const limits = {
     behind: camera.distance + camera.pullBack + camera.throttleBack + buffer,
     ahead: camera.far / depth - camera.distance + camera.brakeIn + buffer,
   };
+  if (!inside) return limits;
+
+  // A head turn adds to body yaw and suspension angles. Bound the full
+  // sweep, even when the next frame looks across the entire road.
+  const angle = (handling.maxHeadingDeg + handling.oversteer.yawDeg
+    + handling.rollDeg + handling.pitchDeg + Math.abs(cockpit.pitchDeg)
+    + Math.abs(cockpit.lookLimit)) * Math.PI / 180;
+  if (angle >= Math.PI / 2) return { behind: Infinity, ahead: Infinity };
+  const eye = Math.hypot(cockpit.eyeRight, cockpit.eyeUp, cockpit.eyeForward)
+    + 2 * Math.abs(cockpit.movement) + Math.abs(wind.shake * cockpit.shake) * (2 + camera.passKick);
+  const margin = longest / 2 + 5 + (eye + roadSpan * Math.sin(angle)) / Math.cos(angle);
+  limits.behind = Math.max(limits.behind, margin);
+  limits.ahead = Math.max(limits.ahead, cockpit.far / Math.cos(angle) + margin);
+  return limits;
 }
 
 // Overlap on all four axes of the two cars' oriented rectangles.
@@ -139,7 +154,7 @@ export class Traffic {
     for (const f of this.forks) f.arrival += drift;
   }
 
-  step(dt, drive, advance, elapsed = dt) {
+  step(dt, drive, advance, elapsed = dt, inside = false) {
     if (this.hit) return;
     this.clock.advance(elapsed);
     this.remaining = Math.max(0, this.remaining - dt);
@@ -179,7 +194,7 @@ export class Traffic {
         }
       }
     }
-    const { behind, ahead } = recycleLimits();
+    const { behind, ahead } = recycleLimits(inside);
     while (this.cars.length && this.cars[0].ahead < -behind) this.cars.shift();
     while (this.forks.length && this.forks[0].end < this.distance - behind) this.forks.shift();
     if (this.clock.time >= (this.nextCheck ?? 0)) {

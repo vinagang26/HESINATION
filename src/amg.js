@@ -1,7 +1,7 @@
 import { Group, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-import { lights } from './config.js';
+import { cockpit, lights } from './config.js';
 
 // The shared LightA texture puts the rear LED strips in the first strip of
 // UV1. Split their indexed triangles into a separate draw using the same maps.
@@ -34,6 +34,10 @@ export async function loadAMG(scene) {
   const { scene: model } = await new GLTFLoader().loadAsync(
     import.meta.env.BASE_URL + 'models/AMG-Black-Series.glb'
   );
+  return setupAMG(scene, model);
+}
+
+export function setupAMG(scene, model) {
   // Correct the FBX centimetre transform without editing the supplied file.
   const car = new Group();
   model.scale.setScalar(100);
@@ -42,12 +46,15 @@ export async function loadAMG(scene) {
   car.add(model);
   scene.add(car);
 
+  const glass = [];
   let brakeLights, lenses;
   model.traverse(mesh => {
     if (!mesh.isMesh) return;
     const m = mesh.material;
     mesh.castShadow = !m.transparent;
     mesh.receiveShadow = true;
+    // Both panes share one material, so the second already has transmission off.
+    if (m.name.includes('Window')) glass.push(mesh);
     if (m.transmission) {
       m.transmission = 0;
       m.depthWrite = false;
@@ -89,6 +96,18 @@ export async function loadAMG(scene) {
   }
   frame.add(body);
 
+  // Capture the rest transform before any lean. This includes the FBX units,
+  // half-turn, ground clearance and suspension pivot, even during live tuning.
+  const driverAnchor = new Group();
+  car.add(driverAnchor);
+  body.attach(driverAnchor);
+  const carToBody = driverAnchor.matrix.clone();
+  function positionEye() {
+    driverAnchor.position.set(cockpit.eyeRight, cockpit.eyeUp, -cockpit.eyeForward)
+      .applyMatrix4(carToBody);
+  }
+  positionEye();
+
   const wheels = [];
   for (const end of ['Front', 'Rear']) {
     for (const side of ['L', 'R']) {
@@ -103,7 +122,8 @@ export async function loadAMG(scene) {
   }
 
   const steering = new Quaternion();
-  return drive => {
+  function moveCar(drive) {
+    positionEye();
     brakeLights.emissiveIntensity = lights.running + (lights.braking - lights.running) * drive.brake;
     lenses.emissiveIntensity = lights.lensGlow * drive.brake;
     lenses.opacity = 0.25 + lights.lensOpacityBoost * drive.brake;
@@ -120,5 +140,6 @@ export async function loadAMG(scene) {
       }
       hub.rotateX(drive.travel / radius);
     }
-  };
+  }
+  return { moveCar, driverAnchor, glass };
 }

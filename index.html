@@ -39,7 +39,7 @@
   </head>
   <body>
     <div id="launch" hidden>Double-click play.command in the Hesination folder to start the game.</div>
-    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer. In Manual, E to shift up and Q to shift down. M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
+    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer. In Manual, E to shift up and Q to shift down. C to switch cameras, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
     <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
     <section id="hud" hidden aria-label="Drive">
       <div class="telemetry">
@@ -65,44 +65,77 @@
         </svg>
       </button>
       <form id="settings" hidden aria-label="Settings">
-        <header>Settings <span class="label">Paused</span></header>
-        <fieldset class="driving">
-          <legend>Transmission</legend>
-          <div class="caps">
-            <label><input type="radio" name="transmission" value="auto" checked>Auto</label>
-            <label><input type="radio" name="transmission" value="manual">Manual</label>
-          </div>
+        <div class="general">
+          <header>Settings <span class="label">Paused</span></header>
+          <fieldset class="driving">
+            <legend>Transmission</legend>
+            <div class="caps">
+              <label><input type="radio" name="transmission" value="auto" checked>Auto</label>
+              <label><input type="radio" name="transmission" value="manual">Manual</label>
+            </div>
+          </fieldset>
+          <fieldset class="driving">
+            <legend>Assists</legend>
+            <div class="caps">
+              <label><input type="radio" name="assists" value="on" checked>On</label>
+              <label><input type="radio" name="assists" value="off">Off</label>
+            </div>
+          </fieldset>
+          <fieldset class="driving">
+            <legend>Glass</legend>
+            <div class="caps">
+              <label><input type="radio" name="glass" value="on" checked>On</label>
+              <label><input type="radio" name="glass" value="off">Off</label>
+            </div>
+          </fieldset>
+          <label for="fov">Chase FOV offset</label>
+          <output for="fov" id="degrees"></output>
+          <input type="range" id="fov" min="-15" max="15" value="0">
+          <label for="sfx">SFX volume</label>
+          <output for="sfx" id="sfx-percent"></output>
+          <input type="range" id="sfx" min="0" max="100" value="100">
+          <fieldset>
+            <legend>FPS cap</legend>
+            <div class="caps">
+              <label><input type="radio" name="fps" value="30">30</label>
+              <label><input type="radio" name="fps" value="60">60</label>
+              <label><input type="radio" name="fps" value="120">120</label>
+              <label><input type="radio" name="fps" value="0" checked>Unlimited</label>
+            </div>
+          </fieldset>
+          <footer><button type="button" id="defaults">Reset to default</button><span class="label">Esc to close</span></footer>
+        </div>
+        <fieldset id="cockpit-settings">
+          <legend>Cockpit</legend>
+          <label for="cockpit-fov">FOV offset</label>
+          <output for="cockpit-fov"></output>
+          <input type="range" id="cockpit-fov" name="fovOffset" min="-15" max="15">
+          <label for="lateral">Offset lateral</label>
+          <output for="lateral"></output>
+          <input type="range" id="lateral" name="lateral" min="-15" max="15" step="0.5">
+          <label for="horizontal">Offset horizontal</label>
+          <output for="horizontal"></output>
+          <input type="range" id="horizontal" name="horizontal" min="-15" max="15" step="0.5">
+          <label for="vertical">Offset vertical</label>
+          <output for="vertical"></output>
+          <input type="range" id="vertical" name="vertical" min="-10" max="10" step="0.5">
+          <label for="angle">Angle</label>
+          <output for="angle"></output>
+          <input type="range" id="angle" name="pitchDeg" min="-15" max="15" step="0.5">
+          <label for="near">Near clip plane</label>
+          <output for="near"></output>
+          <input type="range" id="near" name="near" min="0.01" max="0.50" step="0.01">
+          <label for="shake">Camera shake</label>
+          <output for="shake"></output>
+          <input type="range" id="shake" name="shake" min="0" max="150">
+          <label for="movement">Camera movement</label>
+          <output for="movement"></output>
+          <input type="range" id="movement" name="movement" min="0" max="150">
+          <label for="look-limit">Look to apex limit</label>
+          <output for="look-limit"></output>
+          <input type="range" id="look-limit" name="lookLimit" min="0" max="30">
+          <button type="button" id="reset-cockpit">Reset cockpit</button>
         </fieldset>
-        <fieldset class="driving">
-          <legend>Assists</legend>
-          <div class="caps">
-            <label><input type="radio" name="assists" value="on" checked>On</label>
-            <label><input type="radio" name="assists" value="off">Off</label>
-          </div>
-        </fieldset>
-        <fieldset class="driving">
-          <legend>Glass</legend>
-          <div class="caps">
-            <label><input type="radio" name="glass" value="on" checked>On</label>
-            <label><input type="radio" name="glass" value="off">Off</label>
-          </div>
-        </fieldset>
-        <label for="fov">FOV offset</label>
-        <output for="fov" id="degrees"></output>
-        <input type="range" id="fov" min="-15" max="15" value="0">
-        <label for="sfx">SFX volume</label>
-        <output for="sfx" id="sfx-percent"></output>
-        <input type="range" id="sfx" min="0" max="100" value="100">
-        <fieldset>
-          <legend>FPS cap</legend>
-          <div class="caps">
-            <label><input type="radio" name="fps" value="30">30</label>
-            <label><input type="radio" name="fps" value="60">60</label>
-            <label><input type="radio" name="fps" value="120">120</label>
-            <label><input type="radio" name="fps" value="0" checked>Unlimited</label>
-          </div>
-        </fieldset>
-        <footer><button type="button" id="defaults">Reset to default</button><span class="label">Esc to close</span></footer>
       </form>
       <div class="points">
         <div id="reward" hidden></div>
@@ -111,7 +144,7 @@
         <div id="timer" hidden></div>
       </div>
       <aside class="controls" aria-label="Keyboard controls">
-        <div class="hints"><span>W Gas</span><span>S Brake</span><span>A D Steer</span></div>
+        <div class="hints"><span>W Gas</span><span>S Brake</span><span>A D Steer</span><span>C Camera</span></div>
         <div class="hints"><span id="shifts" hidden>Q Down · E Up</span><span>M Mute</span><span>R Restart</span></div>
       </aside>
       <div id="cluster">

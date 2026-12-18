@@ -94,6 +94,25 @@ export const camera = {
   passDecay: 0.055,      // seconds to settle after a close pass
 };
 
+export const cockpit = {
+  eyeRight: -0.425,    // Metres right of the car centre, negative moves left.
+  eyeUp: 1.020,        // Metres above the road at rest.
+  eyeForward: -0.610,  // Metres forward of the car centre, negative moves back.
+  pitchDeg: 0,         // Degrees to look down, negative looks up.
+  fov: 65,             // Vertical field of view in degrees before speed and settings.
+  near: 0.05,          // Closest visible distance in metres.
+  far: 650,            // Farthest visible distance in metres.
+  speedFovScale: 0.35, // Fraction of chase widening at top speed.
+  kickFovScale: 0.30,  // Fraction of the chase acceleration kick in degrees.
+  shake: 0.22,         // Fraction of wind shake and close-pass movement, zero disables both.
+  movement: 0.018,     // Maximum head movement per axis in metres under braking or cornering.
+  movementTime: 0.12,  // Seconds for the head to respond to changes in acceleration.
+  lookLimit: 10,       // Maximum head turn in degrees to either side of the car.
+  steeringWeight: 0.6, // Share of look direction from steering, the rest follows lateral speed.
+  lookTime: 0.16,      // Seconds to turn toward the target.
+  recenterTime: 0.22,  // Seconds to ease back toward straight ahead.
+};
+
 export const wind = {
   startKmh: 180,         // streaks and shake fade in above this speed
   shake: 0.014,          // peak camera offset in metres at top speed

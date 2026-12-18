@@ -3,7 +3,8 @@ import { settings } from './settings.js';
 import { Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { Wind } from './wind.js';
-import { handling, camera, wind, sound, rules, traffic, lights, laneCount, cluster } from './config.js';
+import { handling, camera, cockpit, wind, sound, rules, traffic, lights, laneCount, cluster } from './config.js';
+import { Cockpit } from './cockpit.js';
 import { Chase } from './chase.js';
 import { rollingDrive } from './path.js';
 import { keyboard } from './input.js';
@@ -25,12 +26,16 @@ async function start() {
   const streaks = new Wind(chase.camera, wind);
   const audio = new DriveSound(sound);
   const instruments = loadCluster(cluster);
+  let dirty = true, options;
   if (import.meta.hot) {
     import.meta.hot.accept('./config.js', next => {
       if (!next) return;
       if (next.laneCount !== laneCount) return location.reload();
       Object.assign(handling, next.handling);
       Object.assign(camera, next.camera);
+      Object.assign(cockpit, next.cockpit);
+      options?.refreshCockpit();
+      dirty = true;
       Object.assign(wind, next.wind);
       Object.assign(sound, next.sound);
       Object.assign(rules, next.rules);
@@ -44,33 +49,53 @@ async function start() {
   const moveRoad = buildHighway(scene);
   const moveTraffic = fleet(scene);
   const line = pathOverlay(scene);
-  const [moveCar] = await Promise.all([loadAMG(scene), instruments]);
+  const [{ moveCar, driverAnchor, glass }] = await Promise.all([loadAMG(scene), instruments]);
+  const seat = new Cockpit(cockpit, driverAnchor);
+  // Preview the same fraction of a turn without advancing the live head motion.
+  const preview = Object.create(seat);
+  let lookFraction = 0;
+  const cameraKey = 'hesination.camera';
+  let inside = false, showLine = false;
+  try {
+    inside = localStorage.getItem(cameraKey) === 'cockpit';
+  } catch {
+    // Start in chase when storage is unavailable.
+  }
 
-  let dirty = true;
+  function selectView() {
+    for (const pane of glass) pane.visible = !inside;
+    line.visible = showLine && !inside;
+    dirty = true;
+  }
+  selectView();
+
   function resize() {
     dirty = true;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(innerWidth, innerHeight, false);
     chase.resize(innerWidth / innerHeight);
+    seat.resize(innerWidth / innerHeight);
   }
   window.addEventListener('resize', resize);
   resize();
 
   let drive, run, pausedAt, restartAt, forced = null;
   const clock = new GameClock();
-  const options = settings(paused => {
+  options = settings(paused => {
     input.clear();
     audio.paused = paused;
     audio.volume();
     dirty = true;
-    if (paused) pausedAt = performance.now();
-    else restartAt += performance.now() - pausedAt;
+    if (paused) {
+      pausedAt = performance.now();
+      lookFraction = cockpit.lookLimit ? seat.look / cockpit.lookLimit : 0;
+    } else restartAt += performance.now() - pausedAt;
     clock.resync();
     resetStats();
   }, offset => {
     chase.setFovOffset(offset);
     dirty = true;
-  }, level => audio.setSfx(level));
+  }, level => audio.setSfx(level), () => inside);
   const input = keyboard(() => options.paused);
 
   // Keep the scene, preferences, listeners and audio graph across attempts.
@@ -81,6 +106,7 @@ async function start() {
     drive = rollingDrive();
     run = new Traffic(Math.random, forced, drive);
     chase.reset();
+    seat.reset();
     chase.x = drive.x;
     chase.update(0, drive);
     audio.setCrashed(false);
@@ -100,7 +126,19 @@ async function start() {
       }
     }
     if (event.code === 'KeyF') toggleStats();
-    if (event.code === 'KeyL') line.visible = !line.visible;
+    if (event.code === 'KeyC') {
+      inside = !inside;
+      selectView();
+      try {
+        localStorage.setItem(cameraKey, inside ? 'cockpit' : 'chase');
+      } catch {
+        // Keep the choice for this session.
+      }
+    }
+    if (event.code === 'KeyL') {
+      showLine = !showLine;
+      selectView();
+    }
     if (event.code === 'KeyP') {
       const pattern = document.getElementById('pattern');
       pattern.hidden = !pattern.hidden;
@@ -113,10 +151,11 @@ async function start() {
   });
 
   function simulate(dt, elapsed) {
-    const before = drive.distance;
+    const before = drive.distance, speed = drive.speed, lateral = drive.lateralSpeed;
     drive.step(dt, input.state, options.driving);
-    run.step(dt, drive, drive.distance - before, elapsed);
+    run.step(dt, drive, drive.distance - before, elapsed, inside);
     chase.update(dt, drive, run.hit ? [] : run.cars);
+    seat.update(dt, drive, (drive.speed - speed) / dt, (drive.lateralSpeed - lateral) / dt);
     if (run.hit) {
       restartAt = performance.now() + rules.freezeSeconds * 1000;
       audio.setCrashed(true);
@@ -127,7 +166,7 @@ async function start() {
 
   function frame(time) {
     if (options.paused) {
-      if (!dirty) return;
+      if (!inside && !dirty) return;
     } else {
       if (!run.hit) clock.advance(time, simulate);
       if (!clock.shouldRender(time, options.fps)) return;
@@ -138,8 +177,12 @@ async function start() {
     if (line.visible) line.update(run);
     showHUD(drive, run, (options.paused ? pausedAt : time) >= restartAt);
     dirty = false;
-    streaks.update(drive.distance, chase.windStrength);
-    renderer.render(scene, chase.camera);
+    streaks.update(drive.distance, inside ? 0 : chase.windStrength);
+    if (inside && options.paused) {
+      preview.look = lookFraction * cockpit.lookLimit;
+      preview.pose(chase);
+    } else if (inside) seat.pose(chase);
+    renderer.render(scene, inside ? seat.camera : chase.camera);
     if (!options.paused) showStats(time, renderer.info.render, run.cars.length);
   }
   frame(performance.now());

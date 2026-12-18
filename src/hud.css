@@ -27,6 +27,7 @@
 body { margin: 0; overflow: hidden; }
 canvas { display: block; width: 100vw; height: 100dvh; transition: var(--fade); }
 body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
+body:has(#settings.preview:not([hidden])) canvas { opacity: 0.84; }
 #status { position: fixed; top: 50%; width: 100%; text-align: center; }
 [hidden] { display: none !important; }
 
@@ -146,7 +147,11 @@ button:focus-visible, input:focus-visible { outline: none; }
   position: absolute;
   inset: calc(5dvh + 40px) var(--edge);
   margin: auto;
-  max-width: 340px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, min(36vw, 340px)));
+  justify-content: space-between;
+  align-items: start;
+  row-gap: 2em;
   height: fit-content;
   max-height: calc(90dvh - 80px);
   overflow: auto;
@@ -158,7 +163,13 @@ button:focus-visible, input:focus-visible { outline: none; }
   justify-content: space-between;
   gap: 0.5em;
 }
-#settings header { font-size: 18px; font-weight: 700; margin-bottom: 2em; }
+#settings header, #cockpit-settings legend {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 1.2em;
+}
+#cockpit-settings input { height: 26px; margin: 0 0 0.65em; }
+#reset-cockpit { padding: 8px 0; }
 #settings header .label { font-size: 1rem; font-weight: 550; }
 #settings output { float: right; }
 input[type="range"] {
@@ -193,6 +204,11 @@ fieldset { min-width: 0; }
 .caps input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 #settings footer { margin-top: 2em; }
 #defaults { padding: 8px 0; }
+
+@media (max-width: 800px) {
+  #settings { grid-template-columns: minmax(0, 340px); justify-content: center; }
+  #settings.preview #cockpit-settings { grid-row: 1; }
+}
 
 @media (max-width: 540px), (max-height: 480px) {
   .controls { line-height: 1.55; padding-bottom: 0.65em; }

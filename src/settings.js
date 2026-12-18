@@ -1,6 +1,71 @@
+import { cockpit } from './config.js';
+
 const storageKey = 'hesination.settings';
 
-export function settings(onPause, onFov, onSfx) {
+// Store the menu units so eye offsets and percentages follow the latest car tuning.
+function cockpitControls(group) {
+  const sliders = [...group.querySelectorAll('input[type="range"]')];
+  const outputs = new Map(sliders.map(input => [input, group.querySelector(`output[for="${input.id}"]`)]));
+  let base;
+
+  function configure(defaults, saved = {}) {
+    base = { ...defaults };
+    const initial = {
+      fovOffset: 0, lateral: 0, horizontal: 0, vertical: 0,
+      pitchDeg: base.pitchDeg, near: base.near, shake: 100, movement: 100, lookLimit: base.lookLimit,
+    };
+    for (const slider of sliders) {
+      const value = saved?.[slider.name];
+      slider.defaultValue = initial[slider.name];
+      slider.value = Number.isFinite(value) ? value : slider.defaultValue;
+    }
+  }
+
+  function changes() {
+    const values = {};
+    for (const slider of sliders) {
+      if (slider.valueAsNumber !== Number(slider.defaultValue)) values[slider.name] = slider.valueAsNumber;
+    }
+    return values;
+  }
+
+  function apply(chaseOffset) {
+    const values = {};
+    for (const slider of sliders) {
+      const n = slider.valueAsNumber;
+      values[slider.name] = n;
+      let text;
+      switch (slider.name) {
+        case 'shake': case 'movement': text = n + '%'; break;
+        case 'near': text = n.toFixed(2) + ' m'; break;
+        case 'lookLimit': text = n + '°'; break;
+        case 'pitchDeg': case 'fovOffset': text = (n > 0 ? '+' : '') + n + '°'; break;
+        default: text = (n > 0 ? '+' : '') + n + ' cm';
+      }
+      outputs.get(slider).value = text;
+      slider.setAttribute('aria-valuetext', text);
+    }
+    // Cockpit.pose already adds the chase slider. Cancel that contribution
+    // here so each FOV control affects only its own view.
+    Object.assign(cockpit, {
+      fov: base.fov + values.fovOffset - chaseOffset,
+      eyeRight: base.eyeRight + values.lateral / 100,
+      eyeForward: base.eyeForward + values.horizontal / 100,
+      eyeUp: base.eyeUp + values.vertical / 100,
+      pitchDeg: values.pitchDeg, near: values.near, lookLimit: values.lookLimit,
+      shake: base.shake * (values.shake / 100),
+      movement: base.movement * (values.movement / 100),
+    });
+  }
+
+  function reset() {
+    for (const slider of sliders) slider.value = slider.defaultValue;
+  }
+
+  return { configure, changes, apply, reset };
+}
+
+export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   const gear = document.getElementById('gear');
   const panel = document.getElementById('settings');
   const slider = document.getElementById('fov');
@@ -12,8 +77,11 @@ export function settings(onPause, onFov, onSfx) {
   const driving = {};
   const shifts = document.getElementById('shifts');
 
+  const group = document.getElementById('cockpit-settings');
+  const controls = cockpitControls(group);
+  let saved;
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
+    saved = JSON.parse(localStorage.getItem(storageKey));
     if (Number.isInteger(saved?.fov)) slider.value = saved.fov;
     if (Number.isInteger(saved?.sfx)) sfx.value = saved.sfx;
     if (Number.isInteger(saved?.fps)) caps.value = String(saved.fps);
@@ -24,6 +92,9 @@ export function settings(onPause, onFov, onSfx) {
     // Keep the HTML defaults when storage is unavailable or corrupt.
   }
 
+  // Older saves used the same FOV offset for both cameras.
+  controls.configure(cockpit, saved?.cockpit ?? { fovOffset: slider.valueAsNumber });
+
   function apply() {
     driving.manual = transmission.value === 'manual';
     driving.assists = assists.value === 'on';
@@ -31,16 +102,19 @@ export function settings(onPause, onFov, onSfx) {
     shifts.hidden = !driving.manual;
     const fov = slider.valueAsNumber;
     degrees.value = (fov > 0 ? '+' : '') + fov + '°';
+    controls.apply(fov);
     onFov(fov);
     percent.value = sfx.value + '%';
     onSfx(sfx.valueAsNumber / 100);
   }
 
-  function save() {
-    apply();
+  function save(event) {
+    if (event && group.contains(event.target)) controls.apply(slider.valueAsNumber);
+    else apply();
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         transmission: transmission.value, assists: assists.value, glass: glass.value,
+        cockpit: controls.changes(),
         fov: slider.valueAsNumber, fps: Number(caps.value), sfx: sfx.valueAsNumber,
       }));
     } catch {
@@ -52,7 +126,14 @@ export function settings(onPause, onFov, onSfx) {
     panel.hidden = !panel.hidden;
     gear.setAttribute('aria-expanded', String(!panel.hidden));
     onPause(!panel.hidden);
-    (panel.hidden ? gear : slider).focus();
+    if (panel.hidden) {
+      gear.focus();
+    } else {
+      const preview = inCockpit();
+      panel.classList.toggle('preview', preview);
+      panel.scrollTop = 0;
+      (preview ? panel.elements.fovOffset : slider).focus({ preventScroll: true });
+    }
   }
 
   gear.addEventListener('click', toggle);
@@ -60,6 +141,10 @@ export function settings(onPause, onFov, onSfx) {
     if (!panel.hidden && event.key === 'Escape') toggle();
   });
   panel.addEventListener('input', save);
+  document.getElementById('reset-cockpit').addEventListener('click', event => {
+    controls.reset();
+    save(event);
+  });
   document.getElementById('defaults').addEventListener('click', () => {
     panel.reset();
     save();
@@ -67,6 +152,10 @@ export function settings(onPause, onFov, onSfx) {
   apply();
   return {
     driving,
+    refreshCockpit() {
+      controls.configure(cockpit, controls.changes());
+      controls.apply(slider.valueAsNumber);
+    },
     get paused() { return !panel.hidden; },
     get fps() { return Number(caps.value); },
   };
