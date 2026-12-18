@@ -107,12 +107,15 @@
         <div class="hints"><span>W Gas</span><span>S Brake</span><span>A D Steer</span></div>
         <div class="hints"><span id="shifts" hidden>Q Down · E Up</span><span>M Mute</span><span>R Restart</span></div>
       </aside>
-      <div class="instruments">
-        <div class="gear-readout"><span class="label">Gear</span> <span id="current-gear"></span>
-          <span id="rpm"></span> <span class="label">RPM</span>
-          <div id="rev-line" hidden aria-hidden="true"></div>
+      <div id="cluster">
+        <svg id="rpm" role="meter" aria-label="RPM" aria-valuemin="0" fill="none" stroke="currentColor">
+          <g id="segments"></g>
+          <path id="shift-tick" aria-hidden="true" />
+        </svg>
+        <div class="readout">
+          <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
+          <div class="gear-box"><span id="current-gear"></span></div>
         </div>
-        <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
       </div>
       <div id="crash" hidden role="status">
         <strong>Crash</strong>

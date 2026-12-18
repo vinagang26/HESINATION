@@ -3,7 +3,7 @@ import { settings } from './settings.js';
 import { Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { Wind } from './wind.js';
-import { handling, camera, wind, sound, rules, traffic, lights, laneCount } from './config.js';
+import { handling, camera, wind, sound, rules, traffic, lights, laneCount, cluster } from './config.js';
 import { Chase } from './chase.js';
 import { rollingDrive } from './path.js';
 import { keyboard } from './input.js';
@@ -13,7 +13,7 @@ import { buildHighway } from './highway.js';
 import { Traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
 import { pathOverlay } from './pathOverlay.js';
-import { showHUD, showStats, toggleStats, resetStats } from './hud.js';
+import { configureCluster, showHUD, showStats, toggleStats, resetStats } from './hud.js';
 
 const status = document.getElementById('status');
 
@@ -24,6 +24,7 @@ async function start() {
   scene.add(chase.camera);
   const streaks = new Wind(chase.camera, wind);
   const audio = new DriveSound(sound);
+  configureCluster(cluster);
   if (import.meta.hot) {
     import.meta.hot.accept('./config.js', next => {
       if (!next) return;
@@ -35,6 +36,7 @@ async function start() {
       Object.assign(rules, next.rules);
       Object.assign(traffic, next.traffic);
       Object.assign(lights, next.lights);
+      configureCluster(next.cluster);
       streaks.configure();
       audio.configure();
     });
@@ -88,13 +90,12 @@ async function start() {
     if (options.paused || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     if (options.driving.manual && !run.hit && (event.code === 'KeyE' || event.code === 'KeyQ')) {
       audio.unlock();
-      if (drive.shift(event.code === 'KeyE' ? 1 : -1) === 'grind') audio.gearNoise('grind');
+      if (drive.shift(event.code === 'KeyE' ? 1 : -1) === 'grind') audio.playEffect('grind');
     }
     const choice = /^(?:Digit|Numpad)([0-4])$/.exec(event.code);
     if (choice) {
       forced = [null, 'easy', 'medium', 'hard', 'mix'][Number(choice[1])];
       if (!run.hit && forced !== run.clock.forced) {
-        audio.passes?.clear();
         run.force(forced, drive);
       }
     }
@@ -129,9 +130,6 @@ async function start() {
       if (!dirty) return;
     } else {
       if (!run.hit) clock.advance(time, simulate);
-      if (!run.hit && !audio.muted && !document.hidden && audio.sfxLevel) {
-        audio.passes?.update(run.cars, drive, clock.remainder / 1000);
-      }
       if (!clock.shouldRender(time, options.fps)) return;
     }
     moveRoad(drive.distance);

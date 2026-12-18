@@ -1,6 +1,13 @@
 import { responseKmh } from './drive.js';
-import { clearance, closingSpeed, passLevel } from './passBy.js';
+import { rules, traffic } from './config.js';
 import { MathUtils, PerspectiveCamera } from 'three';
+
+function cameraKick(closing, gap, t) {
+  const kmh = closing * 3.6;
+  const speed = MathUtils.clamp((kmh - t.quietKmh) / (t.fullKmh - t.quietKmh), 0, 1);
+  const level = t.quietLevel * Math.min(1, kmh / t.quietKmh) + (1 - t.quietLevel) * speed;
+  return level * (1 - (1 - t.farLevel) * MathUtils.clamp(gap / t.maxGap, 0, 1));
+}
 
 function vibration(phase, [weight, first, second]) {
   return weight * Math.sin(phase * first) + (1 - weight) * Math.sin(phase * second);
@@ -66,15 +73,18 @@ export class Chase {
 
     // Sample the exact crossing within this physics step, even with audio muted.
     this.passPulse = follow(this.passPulse, 0, t.passDecay);
-    const closing = closingSpeed(drive);
+    const forward = Math.sqrt(Math.max(0, drive.speed ** 2 - drive.lateralSpeed ** 2));
+    const closing = forward - traffic.cruiseKmh / 3.6;
     if (closing > 0 && wind.shake) {
       for (const car of cars) {
         if (car.ahead > 0) break;
         if (car.ahead <= -closing * dt || this.kicked.has(car)) continue;
         this.kicked.add(car);
-        const gap = clearance(car, drive, car.ahead / closing);
+        const dx = car.x - drive.x - drive.lateralSpeed * (car.ahead / closing);
+        const clearance = Math.abs(dx) - (rules.playerWidth + car.type.width) / 2;
+        const gap = Math.round(clearance * 1e6) / 1e6;
         if (gap < t.passGap) {
-          this.passPulse = Math.max(this.passPulse, passLevel(closing, gap, t.passResponse));
+          this.passPulse = Math.max(this.passPulse, cameraKick(closing, gap, t.passResponse));
         }
       }
     }

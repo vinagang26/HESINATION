@@ -34,9 +34,9 @@ body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
   --edge: clamp(16px, 3.3vw, 64px);
   position: fixed;
   inset: 0;
-  padding: 5dvh var(--edge) max(32px, 5dvh);
+  padding: 5dvh var(--edge) var(--bottom);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr) auto;
   pointer-events: none;
   user-select: none;
@@ -63,7 +63,7 @@ body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
   text-align: center;
   padding: 1em 0;
 }
-#score, #speed, #combo, #crash strong {
+#score, #speed, #current-gear, #combo, #crash strong {
   font-style: italic;
   font-weight: 800;
   letter-spacing: -0.045em;
@@ -71,36 +71,44 @@ body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
 }
 #crash strong { display: block; font-size: clamp(32px, 5vw, 72px); margin-bottom: 0.3em; }
 .controls {
-  grid-area: 3 / 1 / 4 / -1;
+  grid-area: 4 / 3;
   align-self: end;
   padding-bottom: 1.2em;
   line-height: 1.9;
 }
 .controls .hints { justify-content: flex-end; }
 .points { grid-area: 4 / 1; position: relative; align-self: end; }
-.row, .speed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.85em; }
-.instruments { grid-area: 4 / 2; align-self: end; text-align: right; }
-.speed { justify-content: flex-end; }
-.gear-readout { width: fit-content; margin-left: auto; }
-#rev-line {
-  position: relative;
-  height: 1px;
-  margin: 2px 0 9px;
-  opacity: var(--quiet);
+.row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.85em; }
+
+/* The HUD grid anchors the instruments to the viewport, independent of the car. */
+#cluster {
+  grid-area: 4 / 2;
+  align-self: end;
+  container-type: inline-size;
+  max-width: calc(100vw - 2 * var(--edge));
 }
-#rev-line::before, #rev-line::after {
-  content: "";
-  position: absolute;
-  background: currentColor;
+#rpm { display: block; width: 100%; overflow: visible; }
+#segments path { opacity: var(--unlit); }
+#segments .lit { opacity: var(--lit); }
+#segments.limiting { animation: limiter var(--fade-ms) ease-in-out infinite alternate; }
+@keyframes limiter { from { opacity: 1; } to { opacity: var(--flash); } }
+.readout {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--readout-gap);
 }
-#rev-line::before { inset: 0; transform-origin: left; transform: scaleX(var(--revs)); }
-#rev-line::after { right: calc(100% - var(--shift)); top: -3px; width: 1px; height: 7px; }
-#rev-line.ready { opacity: 1; }
-#rev-line.limiting { animation: limiter 150ms ease-in-out infinite alternate; }
-@keyframes limiter { from { opacity: 1; } to { opacity: var(--quiet); } }
-#current-gear { font-size: 1.6em; font-weight: 800; font-style: italic; }
-#rpm { margin-left: 1em; display: inline-block; min-width: 4ch; }
-#speed { font-size: clamp(44px, 5.4vw, 96px); }
+.speed { display: grid; justify-items: end; line-height: 1; }
+#speed { font-size: var(--speed-size); min-width: 3ch; text-align: right; }
+.gear-box {
+  box-sizing: border-box;
+  width: var(--gear-box);
+  aspect-ratio: 1;
+  border: 1px solid white;
+  display: grid;
+  place-items: center;
+}
+#current-gear { font-size: var(--gear-size); font-variant-numeric: tabular-nums; }
 #score { font-size: clamp(24px, 3vw, 54px); }
 #combo { font-size: clamp(16px, 1.7vw, 30px); }
 #timer { position: absolute; top: calc(100% + 4px); }
@@ -199,4 +207,16 @@ fieldset { min-width: 0; }
   #hud { grid-template-rows: minmax(0, 1fr) auto minmax(44px, 0.5fr) auto; }
   #section, #pattern { display: inline; margin-right: 1em; }
   #stats { white-space: normal; }
+}
+
+@media (max-width: 960px) {
+  .controls { grid-area: 3 / 1 / 4 / -1; }
+}
+
+@media (max-width: 520px) {
+  #hud { grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr) auto auto; }
+  .points { grid-area: 3 / 1 / 4 / -1; margin-bottom: 2em; }
+  .controls { grid-area: 4 / 1 / 5 / -1; }
+  .controls .hints { justify-content: center; }
+  #cluster { grid-row: 5; }
 }

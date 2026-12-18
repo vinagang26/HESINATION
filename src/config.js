@@ -27,8 +27,9 @@ export const handling = {
     blipRpm: 650,         // downshift rev match overshoot
     kickTime: 0.105,      // taper out the extra thrust after engagement
     kickPull: 0.32,       // fraction of on-throttle thrust
-    limiterPeriod: 0.10,  // shortest interval between ignition cuts
-    limiterCut: 0.033,    // seconds without ignition at redline
+    limiterBandKmh: 2,    // taper manual acceleration over the final km/h
+    limiterPeriod: 0.10,  // seconds between exhaust pops
+    limiterCut: 0.058,    // seconds of reduced engine audio per pop
   },
 
   // Steering. Raise lateralSpeed for quicker lane changes.
@@ -111,8 +112,6 @@ export const wind = {
   spread: 0.86,          // vertical spread as fraction of screen height
 };
 
-const swishes = (...ids) => ids.map(id => `/audio/swishes/swish-${id}.wav`);
-
 export const sound = {
   master: 0.48,          // linear gain for the whole mix
   softKnee: 0.80,        // round off combined peaks above this amplitude
@@ -121,46 +120,17 @@ export const sound = {
   levelTime: 0.045,      // smooths volume and tone changes
   noiseSeconds: 4,       // length of the stereo air loop
 
-  passBy: {
-    // Replace any list with e.g. ['/audio/car.wav']. Peaks are measured on load.
-    soft: { files: swishes(2, 4, 5, 6, 8), level: 0.68 },
-    mid:  { files: swishes(1, 3, 7, 9), level: 0.86 },
-    rip:  { files: swishes(10, 11, 12, 13), level: 1 },
-    maxGap: 0.50,        // trigger strictly below this clearance in metres
-    mergeSeconds: 0.60,  // time between same-side centre crossings
-    cooldown: 0.25,      // seconds of silence per side after the tail
-    ripGap: 0.20,        // closer passes also bypass the cooldown
-    levelDistance: 1,    // keep the gain and cutoff curve independent of maxGap
-    midGap: 0.50,        // below this use mid
-    quietKmh: 20,        // relative speed
-    fullKmh: 180,
-    quietLevel: 0.39,    // fraction at quietKmh, falling to zero at zero
-    farLevel: 0.68,      // fraction at levelDistance
-    level: 1.65,         // peak-normalized swish gain before master
-    duration: 0.9,       // seconds, including the Doppler sweep
-    doppler: 0.085,      // fractional pitch shift either side of the peak
-    pitchFall: 0.045,     // seconds after the peak
-    lowpassHz: 4000,
-    brightHz: 10500,
-    pan: 0.86,
-    reflectionLevel: 0.48, // relative to the live engine
-    reflectionHz: 1650,
-    delay: 0.012,         // seconds
-    preRoll: 0.45,        // maximum audible lead for longer recordings
-    lookAhead: 0.035,     // scheduling margin for the next animation frame
-    duckDb: 8,            // engine and wind attenuation, shared across overlaps
-    duckAttack: 0.055,    // seconds, exponential time constant
-    duckHold: 0.17,       // seconds past the peak before recovery
-    duckRelease: 0.115,
-    cancelTime: 0.008,    // de-click aborted approaches
-  },
-
   manual: {
     rpmTime: 0.018,
     cutTime: 0.006,       // follow brief ignition cuts
     shiftLevel: 0.40,     // unloaded engine gain
     blipLevel: 0.90,
     limiterLevel: 0.08,
+    exhaust: {
+      duration: 0.085, level: 0.78, bodyHz: 155, pitchFall: 0.66,
+      crackLevel: 1.1, crackDecay: 0.008, bangChance: 0.28, popLevel: 0.52,
+      pitchVariation: 0.16,
+    },
     clunk: {
       duration: 0.105, level: 0.68, bodyHz: 125, ringHz: 790,
       pitchFall: 0.48, impactLevel: 0.45, impactDecay: 0.0042,
@@ -202,6 +172,35 @@ export const sound = {
   windLowHz: 90,         // remove sub-bass
   windCutoffHz: 620,     // low-speed upper frequency
   windTopHz: 3200,       // top-speed upper frequency
+};
+
+// Bottom-centre instruments. The readout scales with the cluster width.
+const arcRadius = 1056;
+export const cluster = {
+  width: 'clamp(220px, 27vw, 480px)',
+  bottom: 'max(32px, 5dvh)',
+  speedSize: '20cqw',
+  gearSize: '17cqw',
+  gearBox: '20cqw',
+  readoutGap: '5cqw',
+  fadeMs: 150,
+  arc: {
+    // SVG units. Keep the crown at y=14 when changing the radius.
+    viewBox: [0, 0, 360, 40],
+    center: [180, arcRadius + 14],
+    radius: arcRadius,
+    startDeg: -99.2,     // clockwise from the right, straight up is -90
+    sweepDeg: 18.4,
+    segments: 64,
+    gap: 1,              // distance along the arc in SVG units
+    strokeWidth: 12,
+    tickLength: 24,
+    tickWidth: 2.5,
+    redlineStart: 0.86,  // fraction of redline where lit segments brighten
+    unlitOpacity: 0.16,
+    litOpacity: 0.68,
+    flashOpacity: 0.35,
+  },
 };
 
 export const laneCount = 4;

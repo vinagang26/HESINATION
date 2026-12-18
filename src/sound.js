@@ -1,5 +1,4 @@
 import { responseKmh } from './drive.js';
-import { PassBy } from './passBy.js';
 
 // Keep the normal mix linear and gently saturate only coincident loud peaks.
 // WaveShaper clamps its input at ±1, so leave room for the summed voices.
@@ -52,13 +51,11 @@ export class DriveSound {
   volume() {
     if (!this.ctx) return;
     const level = this.paused || this.muted || this.crashed || document.hidden ? 0 : this.tune.master;
-    if (!level) this.passes.clear();
     this.master.gain.setTargetAtTime(level, this.ctx.currentTime, this.tune.fadeTime);
   }
 
   setSfx(level) {
     this.sfxLevel = level;
-    if (!level) this.passes?.clear();
     if (this.ctx) this.sfx.gain.setTargetAtTime(level, this.ctx.currentTime, this.tune.fadeTime);
   }
 
@@ -67,14 +64,11 @@ export class DriveSound {
     const gain = () => new GainNode(ctx, { gain: 0 });
     this.master = gain();
     protectOutput(ctx, this.master, this.tune);
-    this.bed = new GainNode(ctx);
-    this.bed.connect(this.master);
     this.engine = gain();
-    this.engine.connect(this.bed);
+    this.engine.connect(this.master);
     this.sfx = gain();
     this.sfx.connect(this.master);
     this.setSfx(this.sfxLevel);
-    this.passes = new PassBy(ctx, this.engine, this.sfx, this.bed);
     this.note = new OscillatorNode(ctx, { frequency: this.tune.idleRpm / 60 });
     this.tone = new BiquadFilterNode(ctx, { type: 'lowpass' });
     this.note.connect(this.tone).connect(this.engine);
@@ -89,7 +83,7 @@ export class DriveSound {
     this.highpass = new BiquadFilterNode(ctx, { type: 'highpass' });
     this.lowpass = new BiquadFilterNode(ctx, { type: 'lowpass' });
     this.air = gain();
-    this.highpass.connect(this.lowpass).connect(this.air).connect(this.bed);
+    this.highpass.connect(this.lowpass).connect(this.air).connect(this.master);
     this.configure();
     this.flutter.start();
     this.note.start();
@@ -99,8 +93,7 @@ export class DriveSound {
     const { ctx, tune: t } = this;
     if (!ctx) return;
     this.volume();
-    this.passes.configure(t.passBy);
-    this.gearSounds = {};
+    this.effects = {};
     const partials = Float32Array.of(0, ...t.harmonics);
     this.note.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials));
     this.flutter.frequency.value = t.flutterHz;
@@ -123,11 +116,11 @@ export class DriveSound {
     this.noise.start();
   }
 
-  gearNoise(kind) {
+  playEffect(kind) {
     const { ctx, tune: t } = this;
     if (!ctx || this.muted || this.crashed || this.paused || document.hidden) return;
     const fx = t.manual[kind];
-    if (!this.gearSounds[kind]) {
+    if (!this.effects[kind]) {
       const buffer = ctx.createBuffer(1, Math.ceil(fx.duration * ctx.sampleRate), ctx.sampleRate);
       const samples = buffer.getChannelData(0);
       const texture = this.noise.buffer.getChannelData(0);
@@ -136,24 +129,33 @@ export class DriveSound {
         const u = time / fx.duration;
         const phase = 2 * Math.PI * time;
         const noise = texture[i % texture.length];
-        const ring = Math.sin(phase * fx.ringHz);
         const falling = phase * (1 - fx.pitchFall * u / 2);
-        if (kind === 'clunk') {
+        if (kind === 'exhaust') {
+          // A short broadband crack and a longer falling exhaust resonance.
+          const crack = noise * fx.crackLevel * Math.exp(-time / fx.crackDecay);
+          samples[i] = crack + Math.sin(falling * fx.bodyHz) * (1 - u) ** 3;
+        } else if (kind === 'clunk') {
           // Short metal impact over a falling thump.
           const body = Math.sin(falling * fx.bodyHz);
+          const ring = Math.sin(phase * fx.ringHz);
           const impact = (noise + ring) * fx.impactLevel * Math.exp(-time / fx.impactDecay);
           samples[i] = body * (1 - u) ** 4 + impact;
         } else {
           // Repeating teeth catching, slowing as the shafts synchronize.
           const teeth = Math.sin(falling * fx.teethHz / 2) ** 4;
           const pulse = 1 - fx.pulseDepth * (1 - teeth);
-          samples[i] = (noise + fx.ringLevel * ring) * pulse * (1 - u ** 3);
+          samples[i] = (noise + fx.ringLevel * Math.sin(phase * fx.ringHz)) * pulse * (1 - u ** 3);
         }
       }
-      this.gearSounds[kind] = buffer;
+      this.effects[kind] = buffer;
     }
-    const source = new AudioBufferSourceNode(ctx, { buffer: this.gearSounds[kind] });
-    source.connect(new GainNode(ctx, { gain: fx.level })).connect(this.sfx);
+    const source = new AudioBufferSourceNode(ctx, { buffer: this.effects[kind] });
+    let gain = fx.level;
+    if (kind === 'exhaust') {
+      if (Math.random() >= fx.bangChance) gain *= fx.popLevel;
+      source.playbackRate.value = 1 + (Math.random() * 2 - 1) * fx.pitchVariation;
+    }
+    source.connect(new GainNode(ctx, { gain })).connect(this.sfx);
     source.start();
   }
 
@@ -181,7 +183,8 @@ export class DriveSound {
     const m = t.manual;
     let rpm, gain;
     if (manual) {
-      if (drive.engaged) this.gearNoise('clunk');
+      if (drive.engaged) this.playEffect('clunk');
+      if (drive.cutStarted) this.playEffect('exhaust');
       rpm = drive.rpm;
       gain = drive.pendingGear ? m.shiftLevel + drive.blip * (m.blipLevel - m.shiftLevel)
         : drive.ignitionCut ? m.limiterLevel : 1;

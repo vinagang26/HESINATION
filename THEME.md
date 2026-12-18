@@ -1,8 +1,9 @@
 # THEME
 
-Minimal, monochrome, Gran Turismo. The road is the interface, UI is just text on top of it.
+Minimal and monochrome. Keep the road in focus.
 
-- Plain text only. No boxes, cards, panels, borders, pills, keycaps or background fills
+- The driving cluster is the only boxed or bar-style UI. Anchor it at the bottom centre of the screen. Place a shallow segmented white RPM arc over the speed and a bold italic gear number in a 1px white square. Keep the arc in both transmissions. Only Manual shows an upshift tick when another gear is available.
+- Score, section label, settings, crash screen and keybind hints stay plain text. No cards, panels, pills, keycaps or background fills.
 - White only. Hierarchy comes from opacity: 100% active, 45% inactive, 70% on hover. No green or other accent colors
 - Font: Inter, self-hosted. Labels uppercase, 11-12px, letter-spacing 0.12em. Big numbers bold italic like the current speedometer. Tabular numbers for anything that changes
 - A soft text shadow is allowed for readability

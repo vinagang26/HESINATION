@@ -56,7 +56,19 @@ export class Drive {
     this.pendingGear = 0;
     this.shiftElapsed = this.grindRemaining = this.kickRemaining = 0;
     this.limiterRemaining = 0;
-    this.ignitionCut = this.engaged = false;
+    this.ignitionCut = this.cutStarted = this.engaged = false;
+  }
+
+  get redlineRpm() {
+    return this.tune.gearbox.redlineRpm;
+  }
+
+  get upshiftRpm() {
+    return upshiftRpm(this.gear, this.tune.gearbox);
+  }
+
+  get limiting() {
+    return this.limiterRemaining > 0;
   }
 
   get blip() {
@@ -96,7 +108,7 @@ export class Drive {
     this.pendingGear = next;
   }
 
-  manualPull(dt, gas, top) {
+  manualPull(dt, gas) {
     const g = this.tune.gearbox;
     this.engaged = false;
     if (this.pendingGear) {
@@ -110,17 +122,24 @@ export class Drive {
       this.kickRemaining = g.kickTime;
     }
 
-    const redline = g.redlineKmh[this.gear - 1] / 3.6;
-    this.limiterRemaining = gas ? Math.max(0, this.limiterRemaining - dt) : 0;
-    if (gas && this.speed >= Math.min(top, redline) && !this.limiterRemaining) {
-      this.limiterRemaining = g.limiterPeriod;
-    }
-    this.ignitionCut = this.limiterRemaining > g.limiterPeriod - g.limiterCut;
     const kick = this.kickRemaining > 0 && gas ? g.kickPull * this.kickRemaining / g.kickTime : 0;
     this.kickRemaining = Math.max(0, this.kickRemaining - dt);
-    if (this.ignitionCut) return 0;
 
     return gearPull(this.speed, this.gear, g) * (1 + kick);
+  }
+
+  // Only sound consumes the pulse edges and gain dips. The HUD uses limiting.
+  updateLimiterAudio(dt, active) {
+    const g = this.tune.gearbox;
+    const wasCut = this.ignitionCut;
+    if (!active) this.limiterRemaining = 0;
+    else if (!this.limiting) this.limiterRemaining = g.limiterPeriod;
+    else {
+      this.limiterRemaining -= dt;
+      if (this.limiterRemaining <= 1e-9) this.limiterRemaining += g.limiterPeriod;
+    }
+    this.ignitionCut = this.limiting && g.limiterPeriod - this.limiterRemaining < g.limiterCut;
+    this.cutStarted = this.ignitionCut && !wasCut;
   }
 
   // Build rear slip only with sustained lock. Opposite lock arrests the slide
@@ -160,12 +179,21 @@ export class Drive {
     let thrust = Math.min(t.launchAcceleration, power / Math.max(this.speed, 0.1));
     let limit = top;
     if (manual) {
-      thrust *= this.manualPull(dt, gas, top);
+      thrust *= this.manualPull(dt, gas);
       limit = Math.min(top, t.gearbox.redlineKmh[this.gear - 1] / 3.6);
     } else if (this.manual || this.pendingGear) this.resetShift();
     this.manual = manual;
-    const force = thrust * this.throttle - drag - t.engineBraking * (1 - this.throttle)
+    let force = thrust * this.throttle - drag - t.engineBraking * (1 - this.throttle)
       - t.brakeDeceleration * this.brake;
+    if (manual) {
+      // Taper positive net acceleration so drag never pulls us off the cap.
+      // A square root reaches the shift tick in finite time.
+      if (force > 0) {
+        const gap = (limit - this.speed) * 3.6;
+        force *= Math.sqrt(clamp(gap / t.gearbox.limiterBandKmh, 0, 1));
+      }
+      this.updateLimiterAudio(dt, gas && !this.pendingGear && this.speed >= limit);
+    }
     this.speed = clamp(this.speed + force * dt, 0, limit);
     if (!manual) this.selectAutoGear();
 
@@ -208,6 +236,7 @@ export class Drive {
     const sideLoad = (this.lateralSpeed - previousLateral) / (dt * Math.max(0.01, t.lateralAccel));
     const longLoad = (this.speed - previousSpeed) / (dt * Math.max(0.01, t.brakeDeceleration));
     this.roll = damp(this.roll, t.rollDeg * RAD * clamp(sideLoad, -1, 1), t.suspensionTime, dt);
-    this.pitch = damp(this.pitch, t.pitchDeg * RAD * clamp(longLoad, -1, 1), t.suspensionTime, dt);
+    const pitch = t.pitchDeg * RAD * clamp(longLoad, -1, 1);
+    this.pitch = damp(this.pitch, pitch, t.suspensionTime, dt);
   }
 }

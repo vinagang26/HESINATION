@@ -41,26 +41,35 @@ test('shift tick follows the first equal wheel thrust or the current redline', (
   }
 });
 
-test('manual pulses ignition at each limiter and reaches 325 in seventh', () => {
+test('manual tapers smoothly to each limiter and reaches 325 in seventh', () => {
   const car = new Drive(handling, lateralLimit);
   car.shift(-1);
   assert.equal(car.gear, 1);
   assert.equal(car.rpm, idleRpm);
   for (let gear = 1; gear <= 7; gear++) {
     const cap = Math.min(325, redlineKmh[gear - 1]) / 3.6;
-    for (let i = 0; i < 30 * 120 && car.speed < cap; i++) car.step(dt, gas, manual);
+    let previousGain = Infinity, taperSteps = 0;
+    for (let i = 0; i < 30 * 120 && car.speed < cap; i++) {
+      const before = car.speed;
+      car.step(dt, gas, manual);
+      if ((cap - before) * 3.6 <= handling.gearbox.limiterBandKmh) {
+        const gain = car.speed - before;
+        assert.ok(gain > 0 && gain < previousGain);
+        previousGain = gain;
+        taperSteps++;
+      }
+    }
+    assert.ok(taperSteps >= 5);
     assert.equal(car.speed, cap);
     assert.equal(car.gear, gear);
     if (gear < 7) assert.equal(car.rpm, redlineRpm);
-    let cuts = 0;
     for (let i = 0; i < 120; i++) {
-      const previous = car.ignitionCut;
+      const pitch = car.pitch;
       car.step(dt, gas, manual);
-      if (car.ignitionCut && !previous) cuts++;
-      assert.ok(car.speed <= cap && car.speed > cap - .2);
-      if (car.ignitionCut) assert.ok(car.speed < cap);
+      assert.ok(car.limiting);
+      assert.equal(car.speed, cap);
+      assert.ok(car.pitch >= 0 && car.pitch <= pitch);
     }
-    assert.ok(cuts >= 2);
     car.shift(1);
     advance(car, shiftTicks);
     assert.ok(car.rpm < redlineRpm);
@@ -68,6 +77,41 @@ test('manual pulses ignition at each limiter and reaches 325 in seventh', () => 
   assert.equal(car.gear, 7);
   car.step(dt, { gas: true, brake: true }, manual);
   assert.ok(car.speed < 325 / 3.6);
+});
+
+test('three seconds on the limiter costs distance and speed against shifting on time', t => {
+  for (let gear = 1; gear < redlineKmh.length; gear++) {
+    const launch = () => Object.assign(rollingDrive(), {
+      gear, speed: redlineKmh[gear - 1] / 3.6, throttle: 1,
+    });
+    const late = launch(), timely = launch();
+    assert.equal(timely.redlineRpm, redlineRpm);
+    assert.equal(timely.rpm, timely.upshiftRpm);
+    for (let i = 0; i < 3 / dt; i++) {
+      if (!timely.pendingGear && timely.upshiftRpm && timely.rpm >= timely.upshiftRpm) timely.shift(1);
+      timely.step(dt, gas, manual);
+      late.step(dt, gas, manual);
+      assert.equal(late.speed, redlineKmh[gear - 1] / 3.6);
+    }
+    const metres = timely.distance - late.distance;
+    const kmh = (timely.speed - late.speed) * 3.6;
+    t.diagnostic('Gear ' + gear + ': +' + metres.toFixed(1) + ' m, +' + kmh.toFixed(1) + ' km/h');
+    // Sixth holds 265 km/h steadily and seventh has the least spare pull.
+    assert.ok(metres > (gear === 6 ? 3 : 5) && kmh > 10);
+    late.shift(1);
+    assert.ok(!late.limiting && !late.ignitionCut);
+  }
+});
+
+test('lifting, braking and returning to Auto release the limiter immediately', () => {
+  for (const input of [{}, { gas: true, brake: true }, gas]) {
+    const car = rollingDrive();
+    car.speed = redlineKmh[car.gear - 1] / 3.6;
+    car.step(dt, gas, manual);
+    assert.ok(car.limiting && car.ignitionCut);
+    car.step(dt, input, input === gas ? {} : manual);
+    assert.ok(!car.limiting && !car.ignitionCut && !car.cutStarted);
+  }
 });
 
 test('rolling start, safe downshifts, gear-dependent pull and return to auto', () => {
@@ -127,7 +171,7 @@ test('manual pitch tracks RPM through upshift, blip and limiter, with one clunk 
   const param = () => ({ setTargetAtTime(value) { this.value = value; } });
   const events = [];
   const audio = Object.assign(Object.create(DriveSound.prototype), {
-    tune: sound, ctx: { currentTime: 0 }, gearNoise: kind => events.push(kind),
+    tune: sound, ctx: { currentTime: 0 }, playEffect: kind => events.push(kind),
     note: { frequency: param() }, rumble: { frequency: param() }, tone: { frequency: param() },
     lowpass: { frequency: param() }, engine: { gain: param() }, air: { gain: param() },
   });
@@ -150,8 +194,11 @@ test('manual pitch tracks RPM through upshift, blip and limiter, with one clunk 
   tick();
   const cut = audio.engine.gain.value;
   assert.ok(car.ignitionCut);
-  for (let i = 0; i < 6; i++) tick();
+  for (let i = 0; i < Math.ceil(handling.gearbox.limiterCut / dt); i++) tick();
   assert.ok(audio.engine.gain.value > 5 * cut);
+  assert.deepEqual(events, ['clunk', 'clunk', 'exhaust']);
+  for (let i = 0; i < 120; i++) tick();
+  assert.equal(events.filter(kind => kind === 'exhaust').length, 11);
 });
 
 test('short taps at top speed and slow turns stay identical with assists off', () => {

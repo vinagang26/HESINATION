@@ -16,29 +16,25 @@ to shift up or **Q** to shift down. The gearbox blocks downshifts that
 would exceed 7,200 RPM and grinds on a refused downshift. Each shift cuts
 power for 180 ms. Listen for the clunk and feel the kick as power returns.
 Shifting early adds 300 ms to the pending shift and makes the gears grind.
-At the limiter the engine stutters until you lift or shift up.
-In Manual, the line under the gear follows RPM and blinks at the limiter.
-The tick shows where the next gear can match the current gear's pull, or
-redline if it never catches up. The line disappears in seventh.
+Manual acceleration eases off over the last 2 km/h of each gear. Hold
+the limiter and speed stays steady while the exhaust pops. Shift up
+to keep accelerating.
+The arc above speed and gear tracks RPM in both transmissions, brightens
+near redline and flashes at the limiter. In Manual the tick marks where
+the next gear matches the current gear's pull, or redline if it never
+catches up. Only the tick disappears in seventh.
 
 With Assists Off, holding a hard turn above 150 km/h can slide the rear out.
 Tap the opposite direction to catch it. Short steering taps stay precise.
 
 Press **M** to mute or unmute all sound. Audio starts with the first driving
-key or click. The settings gear opens **SFX volume**, which adjusts close
-passes, engine reflections and manual gearbox effects together.
-
-Pass with less than 0.5 m of side clearance to hear a 0.9 s rush, peaking
-as the car centres line up. Each side plays one sound. Cars passing on that
-side within 0.6 s of each other extend the rush. Engine and wind dip by 8 dB
-once for the group and fade back up. After the rush ends, that side stays
-quiet for 0.25 s unless the next gap is under 0.2 m. Below 0.3 m the camera
-also kicks slightly. Scoring still uses the full one-metre window.
+key or click. **SFX volume** adjusts the gearbox and limiter pops.
+Passing with less than 0.3 m of side clearance gives the camera a small kick.
 
 Pass within one metre of a vehicle at a closing speed of at least 15 km/h
 to earn 100 points when your rear bumper clears it. Another near miss within
-4.8 seconds increases the multiplier and refills the countdown bar. If the
-bar runs out, your score stays and the next chain starts at ×1.
+4.8 seconds increases the multiplier and resets the countdown. If the
+timer runs out, your score stays and the next chain starts at ×1.
 
 A collision with traffic freezes the view. After 0.6 seconds, press **R**
 to start a fresh run. **P** toggles the current pattern, including on the
@@ -65,7 +61,7 @@ uses the new timing when adding more forks.
 **1**, **2** and **3** lock a section for practice. **4** selects Mix. Each
 new stretch picks a different difficulty at the next junction, keeping Medium
 between Easy and Hard on the way up. **0** returns to the live automatic
-schedule. The key guide above the speedometer highlights the active mode. Switching modes clears traffic and gives you a fresh
+schedule. The debug key guide highlights the active mode. Switching modes clears traffic and gives you a fresh
 approach without resetting speed or score. At 325 km/h the approach grows
 to 86.8 m. Below traffic speed the next pack arrives when you start gaining again.
 
@@ -95,7 +91,9 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - `handling.topSpeedKmh` sets the limiter. Keep `referenceKmh` fixed to
   preserve the original drag, steering, FOV and wind through `boostStartKmh`.
 - `handling.gearbox` sets each gear's redline speed, shift points, manual pull,
-  shift and grind timing, engagement kick, blip RPM and limiter cuts.
+  shift and grind timing, engagement kick, blip RPM, limiter taper and pop timing.
+- `cluster` sizes and positions the instruments. `cluster.arc` controls the SVG
+  geometry, spacing and brightness. Angles are in degrees, distances in SVG units.
 - `handling.oversteer` sets the speed and steering thresholds, slide and recovery.
 - `laneCount` sets the highway width. The driving line is tuned for four lanes.
 - `traffic.cruiseKmh` sets the shared NPC speed. Keep it below the rolling start speed.
@@ -122,15 +120,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - The base vertical FOV widens from 55° to 78° at 325 km/h. Tune the acceleration and braking response with `kickFov`, `brakeFov`, `throttleBack` and `brakeIn`.
 - `wind.startKmh` controls the onset of shake and air streaks. `wind.count` controls their density.
 - `sound.master` controls total volume. `sound.windLevel` and `sound.windCurve` shape the rush of air.
-- `sound.manual` controls the clunk, grind and engine response to actual RPM
+- `sound.manual` controls the clunk, grind, exhaust pops and engine response to actual RPM
   and ignition cuts. Auto keeps its own simulated gear and RPM sound.
-- `sound.passBy` controls the swish mix, pitch, timing, filtering and reflection.
-  Tune `maxGap`, `mergeSeconds`, `cooldown` and `ripGap` for close groups.
-  To use a recording, put it in `public/audio/`, set the desired tier's
-  `files` to e.g. `['/audio/car.wav']` and reload. Each file is mixed to mono
-  and peak-normalized on load. Set `duration` to the desired pass length in
-  seconds. Raise `preRoll` for longer approaches. Adjust `duckDb`,
-  `duckAttack`, `duckHold` and `duckRelease` to shape the dip in engine and wind.
 - `camera.passKick` scales the brief vertical kick. Setting `wind.shake` to zero
   disables it along with normal camera vibration.
 
