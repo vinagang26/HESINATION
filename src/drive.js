@@ -11,6 +11,33 @@ export function responseKmh(kmh, tune) {
   return kmh - (tune.topSpeedKmh - tune.referenceKmh) * progress ** 2;
 }
 
+// Taller gears sacrifice low-end torque, recovering full pull near redline.
+function gearPull(speed, gear, g) {
+  const redline = g.redlineKmh[gear - 1] / 3.6;
+  const leverage = g.redlineKmh[0] / g.redlineKmh[gear - 1];
+  const revs = Math.min(1, speed / (redline * g.fullPull));
+  return leverage + (1 - leverage) * revs;
+}
+
+// Compare continuous wheel thrust at the same road speed. Drag, boost and
+// available power are identical in both gears, so only gearPull differs.
+export function upshiftRpm(gear, g) {
+  if (gear >= g.redlineKmh.length) return null;
+  const redline = g.redlineKmh[gear - 1] / 3.6;
+  const catches = rpm => {
+    const speed = redline * (rpm / g.redlineRpm);
+    return gearPull(speed, gear + 1, g) >= gearPull(speed, gear, g);
+  };
+  if (!catches(g.redlineRpm)) return g.redlineRpm;
+  let low = g.idleRpm, high = g.redlineRpm;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (catches(mid)) high = mid;
+    else low = mid + 1;
+  }
+  return low;
+}
+
 // Local road coordinates: +x is right, distance always advances down the road.
 // Call step at a fixed timestep. All linear units are metres, angles are radians.
 export class Drive {
@@ -21,13 +48,32 @@ export class Drive {
     this.steer = this.yaw = this.roll = this.pitch = 0;
     this.throttle = this.brake = this.turn = 0;
     this.gear = 1;
+    this.resetShift();
     this.slip = 0;
+  }
+
+  resetShift() {
+    this.pendingGear = 0;
+    this.shiftElapsed = this.grindRemaining = this.kickRemaining = 0;
+    this.limiterRemaining = 0;
+    this.ignitionCut = this.engaged = false;
+  }
+
+  get blip() {
+    if (!this.pendingGear || this.pendingGear > this.gear) return 0;
+    return Math.sin(Math.PI * this.shiftElapsed / this.tune.gearbox.shiftTime);
   }
 
   get rpm() {
     const g = this.tune.gearbox;
-    const fraction = this.speed / (g.redlineKmh[this.gear - 1] / 3.6);
-    return clamp(fraction * g.redlineRpm, g.idleRpm, g.redlineRpm);
+    const fraction = gear => this.speed / (g.redlineKmh[gear - 1] / 3.6);
+    let rpm = fraction(this.gear) * g.redlineRpm;
+    if (this.pendingGear) {
+      const progress = this.shiftElapsed / g.shiftTime;
+      const target = fraction(this.pendingGear) * g.redlineRpm;
+      rpm += (target - rpm) * (1 - (1 - progress) ** 2) + this.blip * g.blipRpm;
+    }
+    return clamp(rpm, g.idleRpm, g.redlineRpm);
   }
 
   selectAutoGear() {
@@ -38,10 +84,43 @@ export class Drive {
   }
 
   shift(delta) {
+    const g = this.tune.gearbox;
+    if (this.pendingGear) {
+      this.grindRemaining += g.grindDelay;
+      return 'grind';
+    }
     const next = this.gear + delta;
-    const limits = this.tune.gearbox.redlineKmh;
-    if (next < 1 || next > limits.length || this.speed > limits[next - 1] / 3.6) return;
-    this.gear = next;
+    if (next < 1 || next > g.redlineKmh.length) return;
+    if (this.speed > g.redlineKmh[next - 1] / 3.6) return 'grind';
+    this.resetShift();
+    this.pendingGear = next;
+  }
+
+  manualPull(dt, gas, top) {
+    const g = this.tune.gearbox;
+    this.engaged = false;
+    if (this.pendingGear) {
+      const delay = Math.min(dt, this.grindRemaining);
+      this.grindRemaining -= delay;
+      this.shiftElapsed += dt - delay;
+      if (this.shiftElapsed < g.shiftTime) return 0;
+      this.gear = this.pendingGear;
+      this.pendingGear = 0;
+      this.engaged = true;
+      this.kickRemaining = g.kickTime;
+    }
+
+    const redline = g.redlineKmh[this.gear - 1] / 3.6;
+    this.limiterRemaining = gas ? Math.max(0, this.limiterRemaining - dt) : 0;
+    if (gas && this.speed >= Math.min(top, redline) && !this.limiterRemaining) {
+      this.limiterRemaining = g.limiterPeriod;
+    }
+    this.ignitionCut = this.limiterRemaining > g.limiterPeriod - g.limiterCut;
+    const kick = this.kickRemaining > 0 && gas ? g.kickPull * this.kickRemaining / g.kickTime : 0;
+    this.kickRemaining = Math.max(0, this.kickRemaining - dt);
+    if (this.ignitionCut) return 0;
+
+    return gearPull(this.speed, this.gear, g) * (1 + kick);
   }
 
   // Build rear slip only with sustained lock. Opposite lock arrests the slide
@@ -81,14 +160,10 @@ export class Drive {
     let thrust = Math.min(t.launchAcceleration, power / Math.max(this.speed, 0.1));
     let limit = top;
     if (manual) {
-      const { redlineKmh, fullPull } = t.gearbox;
-      const redline = redlineKmh[this.gear - 1] / 3.6;
-      // Taller gears sacrifice low-end torque, recovering full pull near redline.
-      const leverage = redlineKmh[0] / redlineKmh[this.gear - 1];
-      const revs = Math.min(1, this.speed / (redline * fullPull));
-      thrust *= leverage + (1 - leverage) * revs;
-      limit = Math.min(top, redline);
-    }
+      thrust *= this.manualPull(dt, gas, top);
+      limit = Math.min(top, t.gearbox.redlineKmh[this.gear - 1] / 3.6);
+    } else if (this.manual || this.pendingGear) this.resetShift();
+    this.manual = manual;
     const force = thrust * this.throttle - drag - t.engineBraking * (1 - this.throttle)
       - t.brakeDeceleration * this.brake;
     this.speed = clamp(this.speed + force * dt, 0, limit);

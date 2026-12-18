@@ -1,6 +1,5 @@
 import { responseKmh } from './drive.js';
 import { clearance, closingSpeed, passLevel } from './passBy.js';
-import { sound } from './config.js';
 import { MathUtils, PerspectiveCamera } from 'three';
 
 function vibration(phase, [weight, first, second]) {
@@ -75,7 +74,7 @@ export class Chase {
         this.kicked.add(car);
         const gap = clearance(car, drive, car.ahead / closing);
         if (gap < t.passGap) {
-          this.passPulse = Math.max(this.passPulse, passLevel(closing, gap, sound.passBy));
+          this.passPulse = Math.max(this.passPulse, passLevel(closing, gap, t.passResponse));
         }
       }
     }

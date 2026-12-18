@@ -22,6 +22,13 @@ export const handling = {
     upshift: 0.965,       // fraction of current gear's redline
     downshift: 0.78,      // fraction of lower gear's redline
     fullPull: 0.92,       // fraction of redline for full manual thrust
+    shiftTime: 0.18,      // manual clutch open, seconds
+    grindDelay: 0.30,     // extra time per premature shift
+    blipRpm: 650,         // downshift rev match overshoot
+    kickTime: 0.105,      // taper out the extra thrust after engagement
+    kickPull: 0.32,       // fraction of on-throttle thrust
+    limiterPeriod: 0.10,  // shortest interval between ignition cuts
+    limiterCut: 0.033,    // seconds without ignition at redline
   },
 
   // Steering. Raise lateralSpeed for quicker lane changes.
@@ -82,6 +89,7 @@ export const camera = {
   kickDecay: 0.58,       // seconds to settle back toward speed-based FOV
   passGap: 0.30,         // kick below this side clearance in metres
   passKick: 1.25,        // vertical impulse in multiples of wind.shake
+  passResponse: { quietKmh: 20, fullKmh: 180, quietLevel: 0.015, farLevel: 0.38, maxGap: 1 },
   passDecay: 0.055,      // seconds to settle after a close pass
 };
 
@@ -118,29 +126,49 @@ export const sound = {
     soft: { files: swishes(2, 4, 5, 6, 8), level: 0.68 },
     mid:  { files: swishes(1, 3, 7, 9), level: 0.86 },
     rip:  { files: swishes(10, 11, 12, 13), level: 1 },
-    maxGap: 1,           // metres, inclusive
+    maxGap: 0.50,        // trigger strictly below this clearance in metres
+    mergeSeconds: 0.60,  // time between same-side centre crossings
+    cooldown: 0.25,      // seconds of silence per side after the tail
+    ripGap: 0.20,        // closer passes also bypass the cooldown
+    levelDistance: 1,    // keep the gain and cutoff curve independent of maxGap
     midGap: 0.50,        // below this use mid
-    ripGap: 0.20,        // below this use rip
     quietKmh: 20,        // relative speed
     fullKmh: 180,
-    quietLevel: 0.015,   // fraction at quietKmh, falling to zero at zero
-    farLevel: 0.38,      // fraction at maxGap
-    level: 0.94,         // peak-normalized swish gain before master
-    playbackRate: 0.65,
+    quietLevel: 0.39,    // fraction at quietKmh, falling to zero at zero
+    farLevel: 0.68,      // fraction at levelDistance
+    level: 1.65,         // peak-normalized swish gain before master
+    duration: 0.9,       // seconds, including the Doppler sweep
     doppler: 0.085,      // fractional pitch shift either side of the peak
     pitchFall: 0.045,     // seconds after the peak
-    lowpassHz: 420,       // darkest cutoff
-    brightHz: 2400,       // closest, fastest pass
+    lowpassHz: 4000,
+    brightHz: 10500,
     pan: 0.86,
     reflectionLevel: 0.48, // relative to the live engine
     reflectionHz: 1650,
     delay: 0.012,         // seconds
-    preRoll: 0.12,        // maximum audible lead for longer recordings
+    preRoll: 0.45,        // maximum audible lead for longer recordings
     lookAhead: 0.035,     // scheduling margin for the next animation frame
-    fadeMetres: 7,        // distance behind to fade to zero
-    fadeSeconds: 0.18,    // maximum tail at low closing speeds
+    duckDb: 8,            // engine and wind attenuation, shared across overlaps
+    duckAttack: 0.055,    // seconds, exponential time constant
+    duckHold: 0.17,       // seconds past the peak before recovery
+    duckRelease: 0.115,
     cancelTime: 0.008,    // de-click aborted approaches
-    voices: 6,            // each includes its own engine reflection
+  },
+
+  manual: {
+    rpmTime: 0.018,
+    cutTime: 0.006,       // follow brief ignition cuts
+    shiftLevel: 0.40,     // unloaded engine gain
+    blipLevel: 0.90,
+    limiterLevel: 0.08,
+    clunk: {
+      duration: 0.105, level: 0.68, bodyHz: 125, ringHz: 790,
+      pitchFall: 0.48, impactLevel: 0.45, impactDecay: 0.0042,
+    },
+    grind: {
+      duration: 0.26, level: 0.54, teethHz: 47, ringHz: 1660,
+      pitchFall: 0.24, ringLevel: 0.45, pulseDepth: 0.75,
+    },
   },
 
   // Audio-only automatic gearbox. Each entry is km/h at redline.

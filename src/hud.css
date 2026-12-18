@@ -81,6 +81,23 @@ body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
 .row, .speed { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.85em; }
 .instruments { grid-area: 4 / 2; align-self: end; text-align: right; }
 .speed { justify-content: flex-end; }
+.gear-readout { width: fit-content; margin-left: auto; }
+#rev-line {
+  position: relative;
+  height: 1px;
+  margin: 2px 0 9px;
+  opacity: var(--quiet);
+}
+#rev-line::before, #rev-line::after {
+  content: "";
+  position: absolute;
+  background: currentColor;
+}
+#rev-line::before { inset: 0; transform-origin: left; transform: scaleX(var(--revs)); }
+#rev-line::after { right: calc(100% - var(--shift)); top: -3px; width: 1px; height: 7px; }
+#rev-line.ready { opacity: 1; }
+#rev-line.limiting { animation: limiter 150ms ease-in-out infinite alternate; }
+@keyframes limiter { from { opacity: 1; } to { opacity: var(--quiet); } }
 #current-gear { font-size: 1.6em; font-weight: 800; font-style: italic; }
 #rpm { margin-left: 1em; display: inline-block; min-width: 4ch; }
 #speed { font-size: clamp(44px, 5.4vw, 96px); }

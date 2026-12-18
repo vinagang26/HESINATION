@@ -108,8 +108,10 @@
         <div class="hints"><span id="shifts" hidden>Q Down · E Up</span><span>M Mute</span><span>R Restart</span></div>
       </aside>
       <div class="instruments">
-        <div><span class="label">Gear</span> <span id="current-gear"></span>
-          <span id="rpm"></span> <span class="label">RPM</span></div>
+        <div class="gear-readout"><span class="label">Gear</span> <span id="current-gear"></span>
+          <span id="rpm"></span> <span class="label">RPM</span>
+          <div id="rev-line" hidden aria-hidden="true"></div>
+        </div>
         <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
       </div>
       <div id="crash" hidden role="status">

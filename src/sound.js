@@ -58,6 +58,7 @@ export class DriveSound {
 
   setSfx(level) {
     this.sfxLevel = level;
+    if (!level) this.passes?.clear();
     if (this.ctx) this.sfx.gain.setTargetAtTime(level, this.ctx.currentTime, this.tune.fadeTime);
   }
 
@@ -66,12 +67,14 @@ export class DriveSound {
     const gain = () => new GainNode(ctx, { gain: 0 });
     this.master = gain();
     protectOutput(ctx, this.master, this.tune);
+    this.bed = new GainNode(ctx);
+    this.bed.connect(this.master);
     this.engine = gain();
-    this.engine.connect(this.master);
+    this.engine.connect(this.bed);
     this.sfx = gain();
     this.sfx.connect(this.master);
     this.setSfx(this.sfxLevel);
-    this.passes = new PassBy(ctx, this.engine, this.sfx);
+    this.passes = new PassBy(ctx, this.engine, this.sfx, this.bed);
     this.note = new OscillatorNode(ctx, { frequency: this.tune.idleRpm / 60 });
     this.tone = new BiquadFilterNode(ctx, { type: 'lowpass' });
     this.note.connect(this.tone).connect(this.engine);
@@ -86,7 +89,7 @@ export class DriveSound {
     this.highpass = new BiquadFilterNode(ctx, { type: 'highpass' });
     this.lowpass = new BiquadFilterNode(ctx, { type: 'lowpass' });
     this.air = gain();
-    this.highpass.connect(this.lowpass).connect(this.air).connect(this.master);
+    this.highpass.connect(this.lowpass).connect(this.air).connect(this.bed);
     this.configure();
     this.flutter.start();
     this.note.start();
@@ -97,6 +100,7 @@ export class DriveSound {
     if (!ctx) return;
     this.volume();
     this.passes.configure(t.passBy);
+    this.gearSounds = {};
     const partials = Float32Array.of(0, ...t.harmonics);
     this.note.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(partials.length), partials));
     this.flutter.frequency.value = t.flutterHz;
@@ -119,11 +123,42 @@ export class DriveSound {
     this.noise.start();
   }
 
-  update(dt, drive) {
+  gearNoise(kind) {
     const { ctx, tune: t } = this;
-    if (!ctx) return;
-    if (this.crashed) return;
-    const kmh = drive.speed * 3.6;
+    if (!ctx || this.muted || this.crashed || this.paused || document.hidden) return;
+    const fx = t.manual[kind];
+    if (!this.gearSounds[kind]) {
+      const buffer = ctx.createBuffer(1, Math.ceil(fx.duration * ctx.sampleRate), ctx.sampleRate);
+      const samples = buffer.getChannelData(0);
+      const texture = this.noise.buffer.getChannelData(0);
+      for (let i = 0; i < samples.length; i++) {
+        const time = i / ctx.sampleRate;
+        const u = time / fx.duration;
+        const phase = 2 * Math.PI * time;
+        const noise = texture[i % texture.length];
+        const ring = Math.sin(phase * fx.ringHz);
+        const falling = phase * (1 - fx.pitchFall * u / 2);
+        if (kind === 'clunk') {
+          // Short metal impact over a falling thump.
+          const body = Math.sin(falling * fx.bodyHz);
+          const impact = (noise + ring) * fx.impactLevel * Math.exp(-time / fx.impactDecay);
+          samples[i] = body * (1 - u) ** 4 + impact;
+        } else {
+          // Repeating teeth catching, slowing as the shafts synchronize.
+          const teeth = Math.sin(falling * fx.teethHz / 2) ** 4;
+          const pulse = 1 - fx.pulseDepth * (1 - teeth);
+          samples[i] = (noise + fx.ringLevel * ring) * pulse * (1 - u ** 3);
+        }
+      }
+      this.gearSounds[kind] = buffer;
+    }
+    const source = new AudioBufferSourceNode(ctx, { buffer: this.gearSounds[kind] });
+    source.connect(new GainNode(ctx, { gain: fx.level })).connect(this.sfx);
+    source.start();
+  }
+
+  autoNote(dt, drive, kmh) {
+    const t = this.tune;
     const speeds = t.gearSpeedsKmh;
     // Shift thresholds overlap so cruising near a gear boundary stays steady.
     let gear = Math.min(this.gear, speeds.length - 1);
@@ -135,16 +170,36 @@ export class DriveSound {
     const shift = this.shiftRemaining > 0 ? this.shiftRemaining / t.shiftTime : 0;
     const launch = t.idleRpm + (t.launchRpm - t.idleRpm) * drive.throttle;
     const rpm = Math.min(t.redlineRpm, Math.max(launch, t.redlineRpm * kmh / speeds[gear]));
-    const revs = (rpm - t.idleRpm) / (t.redlineRpm - t.idleRpm);
+    return { rpm, gain: 1 - t.shiftDrop * shift };
+  }
+
+  update(dt, drive) {
+    const { ctx, tune: t } = this;
+    if (!ctx || this.crashed) return;
+    const { manual } = drive;
+    const kmh = drive.speed * 3.6;
+    const m = t.manual;
+    let rpm, gain;
+    if (manual) {
+      if (drive.engaged) this.gearNoise('clunk');
+      rpm = drive.rpm;
+      gain = drive.pendingGear ? m.shiftLevel + drive.blip * (m.blipLevel - m.shiftLevel)
+        : drive.ignitionCut ? m.limiterLevel : 1;
+    } else {
+      ({ rpm, gain } = this.autoNote(dt, drive, kmh));
+    }
+    const range = manual ? drive.tune.gearbox : t;
+    const revs = (rpm - range.idleRpm) / (range.redlineRpm - range.idleRpm);
     const speed = Math.min(1, responseKmh(kmh, drive.tune) / drive.tune.referenceKmh);
 
     const now = ctx.currentTime;
     const smooth = (param, value, time = t.levelTime) => param.setTargetAtTime(value, now, time);
-    smooth(this.note.frequency, rpm / 60, t.rpmTime);
-    smooth(this.rumble.frequency, t.rumbleOrder * rpm / 60, t.rpmTime);
+    const rpmTime = manual ? m.rpmTime : t.rpmTime;
+    smooth(this.note.frequency, rpm / 60, rpmTime);
+    smooth(this.rumble.frequency, t.rumbleOrder * rpm / 60, rpmTime);
     smooth(this.tone.frequency, t.idleCutoffHz + t.revCutoffHz * revs + t.throttleCutoffHz * drive.throttle);
     const level = t.idleLevel + t.revLevel * revs + t.throttleLevel * drive.throttle;
-    smooth(this.engine.gain, level * (1 - t.shiftDrop * shift));
+    smooth(this.engine.gain, level * gain, manual ? m.cutTime : t.levelTime);
     smooth(this.lowpass.frequency, t.windCutoffHz + speed * (t.windTopHz - t.windCutoffHz));
     smooth(this.air.gain, t.windLevel * speed ** t.windCurve);
   }

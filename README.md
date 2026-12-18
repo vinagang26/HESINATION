@@ -13,18 +13,27 @@ at the current lateral position. Steering eases off near the guardrails.
 The game saves **Transmission** and **Assists** independently. Auto and
 Assists On are the defaults. Manual starts in fifth at 200 km/h. Press **E**
 to shift up or **Q** to shift down. The gearbox blocks downshifts that
-would exceed 7,200 RPM.
+would exceed 7,200 RPM and grinds on a refused downshift. Each shift cuts
+power for 180 ms. Listen for the clunk and feel the kick as power returns.
+Shifting early adds 300 ms to the pending shift and makes the gears grind.
+At the limiter the engine stutters until you lift or shift up.
+In Manual, the line under the gear follows RPM and blinks at the limiter.
+The tick shows where the next gear can match the current gear's pull, or
+redline if it never catches up. The line disappears in seventh.
+
 With Assists Off, holding a hard turn above 150 km/h can slide the rear out.
 Tap the opposite direction to catch it. Short steering taps stay precise.
 
 Press **M** to mute or unmute all sound. Audio starts with the first driving
 key or click. The settings gear opens **SFX volume**, which adjusts close
-passes and engine reflections together. It leaves the engine and wind alone.
+passes, engine reflections and manual gearbox effects together.
 
-When you overtake, the sound peaks as the car centres line up. A gap of
-0.5–1 m gives a soft rush, 0.2–0.5 m a stronger one, and below 0.2 m a rip.
-Passing between cars plays both sides. Below 0.3 m the camera also kicks
-slightly. These cues are independent of the score awarded at bumper clearance.
+Pass with less than 0.5 m of side clearance to hear a 0.9 s rush, peaking
+as the car centres line up. Each side plays one sound. Cars passing on that
+side within 0.6 s of each other extend the rush. Engine and wind dip by 8 dB
+once for the group and fade back up. After the rush ends, that side stays
+quiet for 0.25 s unless the next gap is under 0.2 m. Below 0.3 m the camera
+also kicks slightly. Scoring still uses the full one-metre window.
 
 Pass within one metre of a vehicle at a closing speed of at least 15 km/h
 to earn 100 points when your rear bumper clears it. Another near miss within
@@ -85,7 +94,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 
 - `handling.topSpeedKmh` sets the limiter. Keep `referenceKmh` fixed to
   preserve the original drag, steering, FOV and wind through `boostStartKmh`.
-- `handling.gearbox` sets each gear's redline speed, shift points and manual pull.
+- `handling.gearbox` sets each gear's redline speed, shift points, manual pull,
+  shift and grind timing, engagement kick, blip RPM and limiter cuts.
 - `handling.oversteer` sets the speed and steering thresholds, slide and recovery.
 - `laneCount` sets the highway width. The driving line is tuned for four lanes.
 - `traffic.cruiseKmh` sets the shared NPC speed. Keep it below the rolling start speed.
@@ -111,12 +121,16 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - Reduce `followTime` for a tighter camera. Set `wind.shake` to 0 to remove vibration.
 - The base vertical FOV widens from 55° to 78° at 325 km/h. Tune the acceleration and braking response with `kickFov`, `brakeFov`, `throttleBack` and `brakeIn`.
 - `wind.startKmh` controls the onset of shake and air streaks. `wind.count` controls their density.
-- `sound.master` controls total volume. `sound.windLevel` and `sound.windCurve` shape the rush of air. The simulated gears and RPM affect sound only.
+- `sound.master` controls total volume. `sound.windLevel` and `sound.windCurve` shape the rush of air.
+- `sound.manual` controls the clunk, grind and engine response to actual RPM
+  and ignition cuts. Auto keeps its own simulated gear and RPM sound.
 - `sound.passBy` controls the swish mix, pitch, timing, filtering and reflection.
+  Tune `maxGap`, `mergeSeconds`, `cooldown` and `ripGap` for close groups.
   To use a recording, put it in `public/audio/`, set the desired tier's
   `files` to e.g. `['/audio/car.wav']` and reload. Each file is mixed to mono
-  and peak-normalized on load. For natural-speed recordings try `playbackRate: 1`.
-  Raise `preRoll` and `fadeSeconds` / `fadeMetres` for longer takes.
+  and peak-normalized on load. Set `duration` to the desired pass length in
+  seconds. Raise `preRoll` for longer approaches. Adjust `duckDb`,
+  `duckAttack`, `duckHold` and `duckRelease` to shape the dip in engine and wind.
 - `camera.passKick` scales the brief vertical kick. Setting `wind.shake` to zero
   disables it along with normal camera vibration.
 
