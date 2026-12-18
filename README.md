@@ -93,7 +93,11 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - `handling.gearbox` sets each gear's redline speed, shift points, manual pull,
   shift and grind timing, engagement kick, blip RPM, limiter taper and pop timing.
 - `cluster` sizes and positions the instruments. `cluster.arc` controls the SVG
-  geometry, spacing and brightness. Angles are in degrees, distances in SVG units.
+  segment count, tick placement and redline glow. The artwork lives in
+  `public/hud/`. The mask and edge share `panel-shape.svg`. Adjust
+  `cluster.positions` for percentages from `cluster-layout.svg` and `cluster.panel` for glass. Glass is on
+  by default. Switch it off in Settings for a flat background. Press **F**
+  while driving to compare frame times.
 - `handling.oversteer` sets the speed and steering thresholds, slide and recovery.
 - `laneCount` sets the highway width. The driving line is tuned for four lanes.
 - `traffic.cruiseKmh` sets the shared NPC speed. Keep it below the rolling start speed.

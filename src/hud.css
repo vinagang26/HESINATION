@@ -63,7 +63,7 @@ body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
   text-align: center;
   padding: 1em 0;
 }
-#score, #speed, #current-gear, #combo, #crash strong {
+#score, #combo, #crash strong {
   font-style: italic;
   font-weight: 800;
   letter-spacing: -0.045em;
@@ -84,31 +84,31 @@ body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
 #cluster {
   grid-area: 4 / 2;
   align-self: end;
-  container-type: inline-size;
+  position: relative;
+  z-index: 0;
   max-width: calc(100vw - 2 * var(--edge));
 }
-#rpm { display: block; width: 100%; overflow: visible; }
+/* Clip only the backdrop. Its siblings stay sharp and the tick can overhang the arc. */
+#cluster::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  --filter: blur(var(--blur)) saturate(var(--saturation));
+  -webkit-backdrop-filter: var(--filter);
+  backdrop-filter: var(--filter);
+  background-color: rgb(0 0 0 / var(--darkness));
+  -webkit-mask: url('/hud/panel-shape.svg') center / 100% 100% no-repeat;
+  mask: url('/hud/panel-shape.svg') center / 100% 100% no-repeat;
+}
+#cluster.flat::before { --filter: none; --darkness: var(--flat-darkness); }
+#instruments { position: absolute; inset: 0; width: 100%; height: 100%; }
+#instruments, #instruments svg { overflow: visible; }
+#panel-edge { stroke-opacity: var(--border-opacity); }
 #segments path { opacity: var(--unlit); }
-#segments .lit { opacity: var(--lit); }
+#segments .lit { opacity: 1; }
 #segments.limiting { animation: limiter var(--fade-ms) ease-in-out infinite alternate; }
 @keyframes limiter { from { opacity: 1; } to { opacity: var(--flash); } }
-.readout {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: var(--readout-gap);
-}
-.speed { display: grid; justify-items: end; line-height: 1; }
-#speed { font-size: var(--speed-size); min-width: 3ch; text-align: right; }
-.gear-box {
-  box-sizing: border-box;
-  width: var(--gear-box);
-  aspect-ratio: 1;
-  border: 1px solid white;
-  display: grid;
-  place-items: center;
-}
-#current-gear { font-size: var(--gear-size); font-variant-numeric: tabular-nums; }
 #score { font-size: clamp(24px, 3vw, 54px); }
 #combo { font-size: clamp(16px, 1.7vw, 30px); }
 #timer { position: absolute; top: calc(100% + 4px); }

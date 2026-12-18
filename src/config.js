@@ -175,31 +175,34 @@ export const sound = {
 };
 
 // Bottom-centre instruments. The readout scales with the cluster width.
-const arcRadius = 1056;
 export const cluster = {
-  width: 'clamp(220px, 27vw, 480px)',
-  bottom: 'max(32px, 5dvh)',
-  speedSize: '20cqw',
-  gearSize: '17cqw',
-  gearBox: '20cqw',
-  readoutGap: '5cqw',
+  width: 'clamp(260px, 30vw, 520px)',
+  bottom: 'max(16px, 3dvh, env(safe-area-inset-bottom))',
+  // cluster-layout.svg relative to the panel at (55, 44), 792 × 192.
+  // All coordinates are percentages. The arc includes its 800 × 56 export padding.
+  positions: {
+    rpm:     { x: -0.505051, y: -0.520833, width: 101.010101, height: 29.166667 },
+    speed:   { x: 17.550505, y: 36.369792, width: 28.212121, height: 25.675 },
+    gear:    { x: 54.671717, y: 35.937498, width: 13.699495, height: 41.979167 },
+    divider: { x: 49.810606, y: 27.083333, width: 0.378788, height: 65.625 },
+    kmh:     { x: 38.888889, y: 76.5625, width: 7.19697, height: 9.895833 },
+  },
   fadeMs: 150,
+  panel: {
+    blur: '14px',
+    saturation: 1.15,
+    darkness: 0.35,
+    flatDarkness: 0.55,
+    borderOpacity: 0.08,
+  },
   arc: {
-    // SVG units. Keep the crown at y=14 when changing the radius.
-    viewBox: [0, 0, 360, 40],
-    center: [180, arcRadius + 14],
-    radius: arcRadius,
-    startDeg: -99.2,     // clockwise from the right, straight up is -90
-    sweepDeg: 18.4,
-    segments: 64,
-    gap: 1,              // distance along the arc in SVG units
-    strokeWidth: 12,
-    tickLength: 24,
-    tickWidth: 2.5,
-    redlineStart: 0.86,  // fraction of redline where lit segments brighten
-    unlitOpacity: 0.16,
-    litOpacity: 0.68,
+    segments: 81,       // one per path in public/hud/rev-arc.svg
+    redlineStart: 0.86,
+    unlitOpacity: 0.22,
     flashOpacity: 0.35,
+    tickOffset: 0,      // fraction of sweep added to the gearbox shift point
+    tickLength: 55,     // SVG units
+    tickWidth: 4,
   },
 };
 

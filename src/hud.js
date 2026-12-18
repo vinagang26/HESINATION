@@ -13,75 +13,98 @@ function write(element, value) {
   if (element.textContent !== value) element.textContent = value;
 }
 
-let layout, lit, lastTick;
+let layout, lit = 0, lastTick;
 
-function polar(angle, radius) {
-  const [x, y] = layout.arc.center;
-  const radians = angle * Math.PI / 180;
-  return [x + radius * Math.cos(radians), y + radius * Math.sin(radians)];
+const glyphs = [];
+const cells = [...speed.querySelectorAll('path'), gear.querySelector('path')];
+
+async function artwork(name) {
+  const response = await fetch('/hud/' + name + '.svg');
+  if (!response.ok) throw new Error('Missing HUD art: ' + name);
+  return new DOMParser().parseFromString(await response.text(), 'image/svg+xml').documentElement;
 }
 
-// Build the paths only on startup or a live config edit.
+export async function loadCluster(config) {
+  const [panel, reference, arc, ...digits] = await Promise.all([
+    artwork('panel-shape'), artwork('cluster-layout'),
+    artwork('rev-arc'), ...Array.from({ length: 10 }, (_, i) => artwork('digit-' + i)),
+  ]);
+  const { width, height } = panel.viewBox.baseVal;
+  cluster.style.aspectRatio = width + ' / ' + height;
+  byId('instruments').setAttribute('viewBox', panel.getAttribute('viewBox'));
+  byId('panel-edge').setAttribute('d', panel.querySelector('path').getAttribute('d'));
+  byId('kmh').replaceChildren(...reference.querySelector('#kmh').children);
+  glyphs.push(...digits.map(svg => svg.querySelector('path').getAttribute('d')));
+  rpm.setAttribute('viewBox', arc.getAttribute('viewBox'));
+  segments.replaceChildren(...arc.children);
+  configureCluster(config);
+}
+
 export function configureCluster(config) {
   layout = config;
-  const a = config.arc;
-  const style = cluster.style;
-  style.width = config.width;
+  const { arc, panel } = config;
+  if (segments.childElementCount !== arc.segments) throw new Error('Check cluster.arc.segments against rev-arc.svg');
+  cluster.style.width = config.width;
   byId('hud').style.setProperty('--bottom', config.bottom);
-  style.setProperty('--speed-size', config.speedSize);
-  style.setProperty('--gear-size', config.gearSize);
-  style.setProperty('--gear-box', config.gearBox);
-  style.setProperty('--readout-gap', config.readoutGap);
-  style.setProperty('--fade-ms', config.fadeMs + 'ms');
-  style.setProperty('--unlit', a.unlitOpacity);
-  style.setProperty('--flash', a.flashOpacity);
-  rpm.setAttribute('viewBox', a.viewBox.join(' '));
-  segments.setAttribute('stroke-width', a.strokeWidth);
-  tick.setAttribute('stroke-width', a.tickWidth);
-  const step = a.sweepDeg / a.segments;
-  const gapDeg = Math.min(step, a.gap / a.radius * 180 / Math.PI);
-  segments.replaceChildren();
-  for (let i = 0; i < a.segments; i++) {
-    const start = a.startDeg + i * step + gapDeg / 2;
-    const end = a.startDeg + (i + 1) * step - gapDeg / 2;
-    const path = document.createElementNS(rpm.namespaceURI, 'path');
-    path.setAttribute('d', `M${polar(start, a.radius)} A${a.radius} ${a.radius} 0 0 1 ${polar(end, a.radius)}`);
-    segments.append(path);
+  const elements = { rpm, speed, gear, divider: byId('divider'), kmh: byId('kmh') };
+  for (const [name, bounds] of Object.entries(config.positions)) {
+    for (const [attr, value] of Object.entries(bounds)) elements[name].setAttribute(attr, value + '%');
   }
-  lit = 0;
+  const properties = {
+    'fade-ms': config.fadeMs + 'ms',
+    unlit: arc.unlitOpacity, flash: arc.flashOpacity,
+    blur: panel.blur, saturation: panel.saturation, darkness: panel.darkness,
+    'flat-darkness': panel.flatDarkness, 'border-opacity': panel.borderOpacity,
+  };
+  for (const [key, value] of Object.entries(properties)) cluster.style.setProperty('--' + key, value);
+  tick.setAttribute('stroke-width', arc.tickWidth);
   lastTick = undefined;
 }
 
+let lastSpeed, lastGear;
+
 function showCluster(drive) {
-  write(speed, String(Math.round(drive.speed * 3.6)));
-  const number = String(drive.gear);
-  if (gear.textContent !== number) {
-    if (gear.textContent) gear.animate({ opacity: [0, 1] }, layout.fadeMs);
-    write(gear, number);
+  const kmh = Math.round(drive.speed * 3.6);
+  if (kmh !== lastSpeed) {
+    lastSpeed = kmh;
+    speed.setAttribute('aria-label', kmh);
+    const digits = String(kmh).padStart(3);
+    for (let i = 0; i < 3; i++) {
+      if (digits[i] === ' ') cells[i].removeAttribute('d');
+      else cells[i].setAttribute('d', glyphs[digits[i]]);
+    }
+  }
+  if (drive.gear !== lastGear) {
+    if (lastGear !== undefined) gear.animate({ opacity: [0, 1] }, layout.fadeMs);
+    lastGear = drive.gear;
+    gear.setAttribute('aria-label', 'Gear ' + drive.gear);
+    cells[3].setAttribute('d', glyphs[drive.gear]);
   }
 
   const a = layout.arc;
   const revs = drive.rpm;
-  const fraction = revs / drive.redlineRpm;
+  const fraction = Math.min(1, Math.max(0, revs / drive.redlineRpm));
   rpm.setAttribute('aria-valuenow', Math.round(revs));
   rpm.setAttribute('aria-valuemax', drive.redlineRpm);
   const count = Math.round(fraction * a.segments);
   while (lit < count) segments.children[lit++].classList.add('lit');
   while (lit > count) segments.children[--lit].classList.remove('lit');
   const bright = fraction >= 1 ? 1 : Math.max(0, (fraction - a.redlineStart) / (1 - a.redlineStart));
-  segments.style.setProperty('--lit', a.litOpacity + (1 - a.litOpacity) * bright);
+  segments.style.filter = bright ? `drop-shadow(0 0 3px rgb(255 255 255 / ${bright}))` : 'none';
   segments.classList.toggle('limiting', drive.limiting);
 
   const shift = drive.manual ? drive.upshiftRpm : null;
   const position = shift === null ? null : shift / drive.redlineRpm;
-  if (position !== lastTick) {
+  // The first frame runs while the HUD is display:none, before SVG bounds exist.
+  if (position !== lastTick && !byId('hud').hidden) {
     lastTick = position;
     if (position === null) tick.removeAttribute('d');
     else {
-      const angle = a.startDeg + a.sweepDeg * position;
-      const inner = polar(angle, a.radius - a.tickLength / 2);
-      const outer = polar(angle, a.radius + a.tickLength / 2);
-      tick.setAttribute('d', `M${inner} L${outer}`);
+      // Follow the actual exported curve, even at the last shift point.
+      const slot = Math.round((position + a.tickOffset) * (a.segments - 1));
+      const path = segments.children[Math.max(0, Math.min(a.segments - 1, slot))];
+      const { x, y, width, height } = path.getBBox();
+      tick.setAttribute('d', `M${x + width / 2} ${y + (height - a.tickLength) / 2}v${a.tickLength}`);
     }
   }
 }

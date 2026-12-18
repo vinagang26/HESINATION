@@ -13,7 +13,7 @@ import { buildHighway } from './highway.js';
 import { Traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
 import { pathOverlay } from './pathOverlay.js';
-import { configureCluster, showHUD, showStats, toggleStats, resetStats } from './hud.js';
+import { loadCluster, configureCluster, showHUD, showStats, toggleStats, resetStats } from './hud.js';
 
 const status = document.getElementById('status');
 
@@ -24,7 +24,7 @@ async function start() {
   scene.add(chase.camera);
   const streaks = new Wind(chase.camera, wind);
   const audio = new DriveSound(sound);
-  configureCluster(cluster);
+  const instruments = loadCluster(cluster);
   if (import.meta.hot) {
     import.meta.hot.accept('./config.js', next => {
       if (!next) return;
@@ -44,7 +44,7 @@ async function start() {
   const moveRoad = buildHighway(scene);
   const moveTraffic = fleet(scene);
   const line = pathOverlay(scene);
-  const moveCar = await loadAMG(scene);
+  const [moveCar] = await Promise.all([loadAMG(scene), instruments]);
 
   let dirty = true;
   function resize() {

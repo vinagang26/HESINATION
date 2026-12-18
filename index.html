@@ -80,6 +80,13 @@
             <label><input type="radio" name="assists" value="off">Off</label>
           </div>
         </fieldset>
+        <fieldset class="driving">
+          <legend>Glass</legend>
+          <div class="caps">
+            <label><input type="radio" name="glass" value="on" checked>On</label>
+            <label><input type="radio" name="glass" value="off">Off</label>
+          </div>
+        </fieldset>
         <label for="fov">FOV offset</label>
         <output for="fov" id="degrees"></output>
         <input type="range" id="fov" min="-15" max="15" value="0">
@@ -108,14 +115,22 @@
         <div class="hints"><span id="shifts" hidden>Q Down · E Up</span><span>M Mute</span><span>R Restart</span></div>
       </aside>
       <div id="cluster">
-        <svg id="rpm" role="meter" aria-label="RPM" aria-valuemin="0" fill="none" stroke="currentColor">
-          <g id="segments"></g>
-          <path id="shift-tick" aria-hidden="true" />
+        <svg id="instruments" preserveAspectRatio="none" fill="currentColor">
+          <path id="panel-edge" fill="none" stroke="currentColor" stroke-width="1"
+                vector-effect="non-scaling-stroke" aria-hidden="true"/>
+          <svg id="rpm" role="meter" aria-label="RPM" aria-valuemin="0" preserveAspectRatio="none">
+            <g id="segments"></g>
+            <path id="shift-tick" stroke="currentColor" aria-hidden="true"/>
+          </svg>
+          <svg id="speed" role="img" viewBox="6 7 228 48" preserveAspectRatio="none" fill-rule="evenodd">
+            <path/><path transform="translate(80 0)"/><path transform="translate(160 0)"/>
+          </svg>
+          <svg id="current-gear" role="img" viewBox="6 7 68 48" preserveAspectRatio="none" fill-rule="evenodd">
+            <path/>
+          </svg>
+          <rect id="divider" aria-hidden="true"/>
+          <svg id="kmh" role="img" aria-label="km/h" viewBox="363 191 57 19" preserveAspectRatio="none"></svg>
         </svg>
-        <div class="readout">
-          <div class="speed"><span id="speed">0</span><span class="label">km/h</span></div>
-          <div class="gear-box"><span id="current-gear"></span></div>
-        </div>
       </div>
       <div id="crash" hidden role="status">
         <strong>Crash</strong>

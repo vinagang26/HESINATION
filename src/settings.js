@@ -8,7 +8,7 @@ export function settings(onPause, onFov, onSfx) {
   const sfx = document.getElementById('sfx');
   const percent = document.getElementById('sfx-percent');
   const caps = panel.elements.fps;
-  const { transmission, assists } = panel.elements;
+  const { transmission, assists, glass } = panel.elements;
   const driving = {};
   const shifts = document.getElementById('shifts');
 
@@ -18,6 +18,7 @@ export function settings(onPause, onFov, onSfx) {
     if (Number.isInteger(saved?.sfx)) sfx.value = saved.sfx;
     if (Number.isInteger(saved?.fps)) caps.value = String(saved.fps);
     if (saved?.transmission === 'manual') transmission.value = 'manual';
+    if (saved?.glass === 'off') glass.value = 'off';
     if (saved?.assists === 'off') assists.value = 'off';
   } catch {
     // Keep the HTML defaults when storage is unavailable or corrupt.
@@ -26,6 +27,7 @@ export function settings(onPause, onFov, onSfx) {
   function apply() {
     driving.manual = transmission.value === 'manual';
     driving.assists = assists.value === 'on';
+    document.getElementById('cluster').classList.toggle('flat', glass.value === 'off');
     shifts.hidden = !driving.manual;
     const fov = slider.valueAsNumber;
     degrees.value = (fov > 0 ? '+' : '') + fov + '°';
@@ -38,7 +40,7 @@ export function settings(onPause, onFov, onSfx) {
     apply();
     try {
       localStorage.setItem(storageKey, JSON.stringify({
-        transmission: transmission.value, assists: assists.value,
+        transmission: transmission.value, assists: assists.value, glass: glass.value,
         fov: slider.valueAsNumber, fps: Number(caps.value), sfx: sfx.valueAsNumber,
       }));
     } catch {
