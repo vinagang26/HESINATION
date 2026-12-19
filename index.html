@@ -47,6 +47,7 @@
         <div id="pattern" hidden></div>
         <div id="debug" hidden>
           <div id="stats"></div>
+          <div class="hints"><span id="subtract-score"></span><span id="add-score"></span></div>
           <div class="hints">
             <span>L Routes</span><span>P Pattern</span><span>F FPS</span><span>K Wheel axis</span>
           </div>
@@ -102,6 +103,13 @@
               <label><input type="radio" name="motionBlur" value="high">High</label>
             </div>
           </fieldset>
+          <fieldset class="driving">
+            <legend>Roadside</legend>
+            <div class="caps">
+              <label><input type="radio" name="roadside" value="on" checked>On</label>
+              <label><input type="radio" name="roadside" value="off">Off</label>
+            </div>
+          </fieldset>
           <label for="roll">Camera roll</label>
           <output for="roll" id="roll-percent"></output>
           <input type="range" id="roll" min="0">
@@ -152,10 +160,9 @@
         </fieldset>
       </form>
       <div class="points">
-        <div id="reward" hidden></div>
+        <div id="rewards" hidden></div>
         <div class="label">Score</div>
-        <div class="row"><span id="score">0</span><span id="combo" hidden></span></div>
-        <div id="timer" hidden></div>
+        <div class="row"><span id="score">0</span><span id="streak" hidden></span></div>
       </div>
       <aside class="controls" aria-label="Keyboard controls">
         <div class="hints"><span>W Gas</span><span>S Brake</span><span>A D Steer</span><span>C Camera</span></div>
@@ -181,6 +188,9 @@
       </div>
       <div id="crash" hidden role="status">
         <strong>Crash</strong>
+        <div id="result"></div>
+        <div id="best"></div>
+        <div id="rate"></div>
         <div class="label">R Restart</div>
       </div>
     </section>

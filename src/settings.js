@@ -73,7 +73,7 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   const sfx = document.getElementById('sfx');
   const percent = document.getElementById('sfx-percent');
   const caps = panel.elements.fps;
-  const { transmission, assists, glass } = panel.elements;
+  const { transmission, assists, glass, roadside } = panel.elements;
   const blur = panel.elements.motionBlur;
   const roll = document.getElementById('roll');
   roll.max = camera.roll.maxPercent;
@@ -98,6 +98,7 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
     if (Number.isInteger(saved?.sfx)) sfx.value = saved.sfx;
     if (Number.isInteger(saved?.fps)) caps.value = String(saved.fps);
     if (saved?.transmission === 'manual') transmission.value = 'manual';
+    if (saved?.roadside === 'off') roadside.value = 'off';
     if (saved?.glass === 'off') glass.value = 'off';
     if (saved?.assists === 'off') assists.value = 'off';
   } catch {
@@ -108,6 +109,7 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   controls.configure(cockpit, saved?.cockpit ?? { fovOffset: slider.valueAsNumber });
 
   function apply() {
+    effects.roadside = roadside.value === 'on';
     effects.blur = blur.value;
     effects.roll = roll.valueAsNumber;
     showEffects();
@@ -131,7 +133,7 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         transmission: transmission.value, assists: assists.value, glass: glass.value,
-        motionBlur: blur.value, roll: roll.valueAsNumber,
+        roadside: roadside.value, motionBlur: blur.value, roll: roll.valueAsNumber,
         cockpit: controls.changes(),
         fov: slider.valueAsNumber, fps: Number(caps.value), sfx: sfx.valueAsNumber,
       }));

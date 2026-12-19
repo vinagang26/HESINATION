@@ -400,10 +400,34 @@ export const rules = {
   endInset: 0.18,         // forgiveness at each bumper, metres
   nearGap: 1.0,           // maximum visible side clearance, metres
   minPassKmh: 15,         // minimum closing speed for a near miss
-  comboSeconds: 4.8,
-  points: 100,            // multiplied by the current chain
-  popupSeconds: 1.25,
   freezeSeconds: 0.60,
+  paint: {
+    normalDeg: 35,        // maximum angle from the NPC's lateral axis
+    depth: 0.35,          // metres beyond the collision insets
+    resetGap: 1,          // metres of visible separation to rearm
+    speedLossKmh: 10,
+    yawDeg: 2,
+    yawDecay: 0.10,       // seconds
+  },
+};
+
+export const scoring = {
+  base: 100,
+  thread: 150,           // maximum at zero clearance
+  speed: 150,
+  speedStartKmh: 100,
+  speedFullKmh: 325,
+  paint: 50,
+  manualPercent: 10,
+  assistsOffPercent: 20,
+  streakSeconds: 4.8,
+  slowSeconds: 1,
+  aboveFlowKmh: 10,
+  ahead: 80,             // median traffic window in metres
+  behind: 40,
+  popupSeconds: 1.25,
+  popupLimit: 3,
+  debugStep: 5000,
 };
 
 export const lights = {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, Frustum, Matrix4, Scene } from 'three';
-import { camera, traffic, handling, rules, wind } from '../src/config.js';
+import { camera, traffic, handling, rules, scoring, wind } from '../src/config.js';
 import { Chase } from '../src/chase.js';
 import { fleet } from '../src/vehicles.js';
 import { headway, types, visible } from '../src/scatter.js';
@@ -106,11 +106,12 @@ for (const name of [...traffic.order, 'mix', null]) test((name ?? 'auto') + ' su
   t.diagnostic(count + ' full-throttle forks in ' + seeds + ' runs of at least ' + seconds + ' s');
 });
 
-test('top-speed passes pay once after bumper clearance and chain within the time window', () => {
+test('top-speed passes pay independently after bumper clearance and extend a streak', () => {
   const { drive, run, step } = start(19, handling.topSpeedKmh, 'easy', 1);
   const type = types[0];
   const side = (rules.playerWidth + type.width) / 2;
-  const rear = (rules.playerLength + type.length) / 2;
+  const awards = [];
+  run.scoring.addEventListener('pass', event => awards.push(event.detail));
   // First pass enters the scoring window partway through a tick as we
   // steer away. At the end of that tick it will already be too wide.
   drive.lateralSpeed = -4;
@@ -124,16 +125,23 @@ test('top-speed passes pay once after bumper clearance and chain within the time
     step({ gas: true });
     assert.ok(!run.hit);
     if (i === 0) assert.ok(first.x - drive.x > side + rules.nearGap);
+    const rear = (type.length + rules.playerLength * Math.cos(drive.yaw)
+      + rules.playerWidth * Math.abs(Math.sin(drive.yaw))) / 2;
     const expected = run.distance <= first.at + rear ? 0 : run.distance <= second.at + rear ? 1 : 2;
-    assert.equal(run.combo, expected);
-    assert.equal(run.score, expected === 2 ? 3 * rules.points : expected * rules.points);
+    assert.equal(run.scoring.streak, expected);
+    assert.equal(awards.length, expected);
+    assert.equal(run.score, awards.reduce((sum, a) => sum + a.points, 0));
   }
   assert.ok(pack.every(c => c.passed));
-  assert.equal(run.award, 2 * rules.points);
+  const total = run.score;
+  for (const award of awards) {
+    assert.equal(award.speed, 325);
+    assert.equal(award.points, Math.round(250 + 150 * (1 - award.clearance)));
+  }
   // Coast with the pack to expire the clock without another encounter.
-  for (let i = 0; i < rules.comboSeconds / dt; i++) run.step(dt, drive, traffic.sections.easy.flowSpeed / 3.6 * dt);
-  assert.equal(run.combo, 0);
-  assert.equal(run.score, 3 * rules.points);
+  for (let i = 0; i < scoring.streakSeconds / dt; i++) run.step(dt, drive, traffic.sections.easy.flowSpeed / 3.6 * dt);
+  assert.equal(run.scoring.streak, 0);
+  assert.equal(run.score, total);
 });
 
 test('continuous route choices, including automatic transitions at different launch speeds', t => {
@@ -519,7 +527,7 @@ test('each class uses its own width for near misses', () => {
     run.cars = [{ x, at: 0, ahead: 0, type, closest: Infinity }];
     while (!run.hit && !run.cars[0]?.passed) step({ gas: true });
     assert.equal(run.hit, null);
-    assert.equal(run.score, offset < 0 ? rules.points : 0, type.label);
+    assert.equal(run.score, offset < 0 ? 252 : 0, type.label);
   }
 });
 
@@ -568,4 +576,132 @@ test('L labels all five classes, follows their roofs and reuses sprites', () => 
     if (original === undefined) delete globalThis.document;
     else globalThis.document = original;
   }
+});
+
+// Hold a single sedan in the traffic frame and control the closing speed.
+function encounter(gap, ahead = 0, side = 1) {
+  const { run, drive } = start(1, 200, 'easy');
+  const type = traffic.vehicles.sedan;
+  const width = (type.width + rules.playerWidth) / 2;
+  const car = { type, at: ahead, ahead, x: drive.x + side * (width + gap) };
+  run.cars = [car];
+  function step(closing = 0, yaw = 0) {
+    drive.yaw = yaw;
+    run.step(dt, drive, (run.reference + closing / 3.6) * dt);
+  }
+  return { run, drive, car, step, width };
+}
+
+test('yaw counts toward minimum clearance, and only visible overlap clamps to zero', () => {
+  for (const gap of [1.1, -0.1]) {
+    const { run, drive, car, step } = encounter(gap);
+    const yaw = gap > 0 ? 0.1 : 0;
+    let pass;
+    run.scoring.addEventListener('pass', e => pass = e.detail);
+    for (let i = 0; i < 60 && !car.passed; i++) step(60, yaw);
+    const expected = Math.max(0, gap + (1 - Math.cos(yaw)) * rules.playerWidth / 2
+      - Math.sin(yaw) * rules.playerLength / 2);
+    assert.ok(Math.abs(pass.clearance - expected) < 1e-6);
+    assert.equal(pass.speed, drive.speed * 3.6);
+    assert.equal(run.score, pass.points);
+    assert.equal(run.hit, null);
+  }
+});
+
+test('losing overlap ahead discards an unfinished pass, and slow overtakes do not qualify', () => {
+  const { run, car, step } = encounter(0.2);
+  step(60);
+  assert.ok(car.closest < 0.21);
+  for (let i = 0; i < 40; i++) step(-60);
+  assert.equal(car.closest, Infinity);
+  car.x += 1;
+  for (let i = 0; i < 90; i++) step(60);
+  assert.ok(car.passed);
+  assert.equal(run.score, 0);
+  const slow = encounter(0.2);
+  for (let i = 0; i < 160; i++) slow.step(14);
+  assert.ok(slow.car.passed);
+  assert.equal(slow.run.score, 0);
+});
+
+test('paint nudges away on either side, pays once, and only rearms beyond one metre', () => {
+  for (const side of [-1, 1]) {
+    const { run, drive, car, step, width } = encounter(-0.25, 0, side);
+    const { x, at } = car;
+    let kicks = 0;
+    run.onPaint = other => { assert.equal(other, car); kicks++; };
+    step();
+    assert.equal(run.hit, null);
+    assert.equal(run.score, 50);
+    assert.equal(run.scoring.streak, 0);
+    assert.equal(drive.speed * 3.6, 190);
+    assert.equal(drive.yaw, -side * 2 * Math.PI / 180);
+    assert.equal(car.x, x);
+    assert.equal(car.at, at);
+    for (let i = 0; i < 15; i++) step();
+    drive.x = x - side * (width + 1);
+    step();
+    drive.x = x - side * (width - 0.25);
+    step();
+    assert.equal(run.score, 50);
+    assert.equal(kicks, 1);
+    drive.x = x - side * (width + 1.1);
+    step();
+    drive.x = x - side * (width - 0.25);
+    step();
+    assert.equal(kicks, 2);
+    assert.equal(run.score, 100);
+    assert.equal(run.hit, null);
+  }
+});
+
+test('a lateral scrape can complete a pass, but deeper intrusion still crashes', () => {
+  const safe = encounter(-0.24);
+  for (let i = 0; i < 50 && !safe.run.hit; i++) safe.step(60);
+  assert.equal(safe.run.hit, null);
+  assert.ok(safe.car.passed);
+  assert.deepEqual(safe.run.scoring.popups.map(p => p.type), ['paint', 'pass']);
+  const deep = encounter(-0.25);
+  deep.step();
+  deep.drive.x += 0.35;
+  deep.step();
+  assert.equal(deep.run.hit, deep.car);
+  assert.equal(deep.run.score, 50);
+  const edge = encounter(-2 * rules.sideInset - rules.paint.depth);
+  edge.step();
+  assert.equal(edge.run.hit, edge.car);
+  assert.equal(edge.run.score, 0);
+});
+
+test('front and rear impacts crash even when a tick crosses a shallow corner', () => {
+  for (const sign of [-1, 1]) for (const gap of [-1.7, -0.22]) {
+    const end = (traffic.vehicles.sedan.length + rules.playerLength) / 2 - 2 * rules.endInset;
+    const { run, car, step } = encounter(gap, sign * (end + 0.01));
+    step(sign * 100);
+    assert.equal(run.hit, car);
+    assert.equal(run.score, 0);
+  }
+});
+
+test('a rotated side normal must be within the paint angle', () => {
+  const type = traffic.vehicles.sedan;
+  const rear = type.length / 2 - rules.endInset;
+  for (const degrees of [34, 36]) {
+    const yaw = degrees * Math.PI / 180;
+    // Put the NPC's front corner 5 cm into the player's right side.
+    const dx = type.width / 2 - rules.sideInset + (rules.playerWidth / 2 - rules.sideInset - 0.05) / Math.cos(yaw);
+    const { run, car, step } = encounter(dx - (type.width + rules.playerWidth) / 2, -rear);
+    step(0, yaw);
+    assert.equal(run.hit, degrees === 34 ? null : car);
+    assert.equal(run.score, degrees === 34 ? 50 : 0);
+  }
+});
+
+test('a previously passed NPC cannot repay after braking and passing it again', () => {
+  const { run, step } = encounter(1);
+  for (let i = 0; i < 140; i++) step(15);
+  assert.equal(run.score, 167);
+  for (let i = 0; i < 80; i++) step(-60);
+  for (let i = 0; i < 80; i++) step(60);
+  assert.equal(run.score, 167);
 });

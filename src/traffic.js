@@ -1,4 +1,5 @@
-import { flowKmh, camera, cockpit, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
+import { Scoring } from './scoring.js';
+import { flowKmh, scoring, camera, cockpit, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
 import { halfWidth, laneCenters } from './highway.js';
 import { fork, rollingDrive, sampleHz } from './path.js';
 import { between, Sections } from './sections.js';
@@ -43,30 +44,47 @@ function recycleLimits(inside) {
   return limits;
 }
 
-// Overlap on all four axes of the two cars' oriented rectangles.
-// Ignore mirrors and inset bumpers so a close cut can still succeed.
-function touches(drive, other, dx, dz) {
-  const w = rules.playerWidth / 2 - rules.sideInset;
-  const l = rules.playerLength / 2 - rules.endInset;
-  const a = other.width / 2 - rules.sideInset;
-  const b = other.length / 2 - rules.endInset;
-  const sin = Math.sin(drive.yaw), cos = Math.cos(drive.yaw);
-  const s = Math.abs(sin);
-  return Math.abs(dx) < a + w * cos + l * s &&
-    Math.abs(dz) < b + w * s + l * cos &&
-    Math.abs(dx * cos - dz * sin) < w + a * cos + b * s &&
-    Math.abs(dx * sin + dz * cos) < l + a * s + b * cos;
+// Signed separation along all four rectangle normals. Measure visible gaps
+// with the full bodies and apply forgiveness only when testing for impact.
+function separation(yaw, other, dx, dz, inset = false) {
+  const side = inset ? rules.sideInset : 0, end = inset ? rules.endInset : 0;
+  const w = rules.playerWidth / 2 - side, l = rules.playerLength / 2 - end;
+  const a = other.width / 2 - side, b = other.length / 2 - end;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  const s = Math.abs(sin), c = Math.abs(cos);
+  const span = b + w * s + l * c;
+  const x = Math.abs(dx) - (a + w * c + l * s);
+  const z = Math.abs(dz) - span;
+  const across = Math.abs(dx * cos - dz * sin) - (w + a * c + b * s);
+  const along = Math.abs(dx * sin + dz * cos) - (l + a * s + b * c);
+  return { x, z, across, along, span, gap: Math.max(x, z, across, along) };
+}
+
+// At highway speeds a single tick can bury a bumper deeper than the
+// lateral overlap. The last axis to close gives the initial contact normal.
+function lateralImpact(prev, now, yaw) {
+  const threshold = Math.cos(rules.paint.normalDeg * Math.PI / 180);
+  const entry = axis => prev.gap < 0 ? now[axis]
+    : prev[axis] < 0 ? -Infinity : prev[axis] / (prev[axis] - now[axis]);
+  const x = entry('x'), z = entry('z'), across = entry('across'), along = entry('along');
+  const last = Math.max(x, z, across, along);
+  if (last === z) return false;
+  if (last === x) return true;
+  return Math.abs(last === across ? Math.cos(yaw) : Math.sin(yaw)) >= threshold;
 }
 
 export class Traffic {
-  constructor(random = Math.random, forced = null, player = rollingDrive()) {
+  constructor(random = Math.random, forced = null, player = rollingDrive(), setup) {
     this.random = random;
     this.clock = new Sections(random, forced);
     this.distance = this.time = 0;
-    this.score = this.combo = this.remaining = this.popup = this.award = 0;
+    this.scoring = new Scoring(setup, forced);
+    this.nudge = 0;
     this.hit = null;
     this.force(forced, player);
   }
+
+  get score() { return this.scoring.score; }
 
   get section() {
     if (this.clock.forced === 'mix') return this.forks.find(f => f.end + f.offset > this.distance)?.profile.name ?? 'mix';
@@ -75,9 +93,10 @@ export class Traffic {
   get pattern() { return this.forks.find(f => f.end + f.offset > this.distance)?.pattern; }
 
   // Manual test selection starts a fresh clear approach, preserving the
-  // running clock, current car state, score and combo.
+  // running clock, current car state, score and streak.
   force(name, player) {
     this.clock.forced = name;
+    this.trailing = [];
     this.cars = [];
     this.forks = [];
     this.visibility = { checked: 0, rejected: 0 };
@@ -184,6 +203,7 @@ export class Traffic {
       }
       car.speed = dt ? this.reference + (next - car.at) / dt : speed;
       car.at = next;
+      car.ahead = next - this.distance;
       leaders[car.lane] = car;
     }
     this.cars.sort((a, b) => a.at - b.at);
@@ -202,51 +222,88 @@ export class Traffic {
     for (const f of this.forks) f.arrival += drift;
   }
 
+  contact(car, drive, dx, lateral, before, body) {
+    const paint = rules.paint;
+    if (body.gap > paint.resetGap + 1e-9) car.painted = false;
+    const hit = separation(drive.yaw, car.type, dx, car.ahead, true);
+    if (hit.gap >= 0) {
+      car.rubbing = false;
+      return;
+    }
+    // Keep the entry normal while sliding past a corner, including at
+    // the exit bumper. A deeper intrusion is still a crash on every tick.
+    if (!car.rubbing) {
+      const prev = separation(this.previousYaw ?? drive.yaw, car.type, dx + lateral, before, true);
+      car.rubbing = lateralImpact(prev, hit, drive.yaw);
+    }
+    if (!car.rubbing || -hit.gap >= paint.depth - 1e-9) {
+      this.hit = car;
+      return;
+    }
+    if (car.painted) return;
+    car.painted = true;
+    drive.speed = Math.max(0, drive.speed - paint.speedLossKmh / 3.6);
+    this.nudge -= Math.sign(dx) * paint.yawDeg * Math.PI / 180;
+    this.scoring.paint();
+    this.onPaint?.(car);
+  }
+
   step(dt, drive, advance, elapsed = dt, inside = false) {
     if (this.hit) return;
     this.clock.advance(elapsed);
-    this.remaining = Math.max(0, this.remaining - dt);
-    if (!this.remaining) this.combo = 0;
-    this.popup = Math.max(0, this.popup - dt);
     this.time += dt;
     this.distance += advance - this.reference * dt;
     for (const f of this.forks) f.offset += (f.flow - this.reference) * dt;
     this.moveCars(dt);
+    // Some cars leave the camera pool inside the median's rear window.
+    // Advance just their samples without changing traffic or rendering.
+    for (const sample of this.trailing) sample.ahead += sample.speed * dt - advance;
+    if (this.trailing.length) {
+      this.trailing = this.trailing.filter(sample => sample.ahead >= -scoring.behind && sample.ahead < 0);
+    }
+    const profile = traffic.sections[this.section];
+    this.scoring.step(dt, drive.speed * 3.6, this.cars, this.trailing, profile ? flowKmh(profile) : this.reference * 3.6);
+
+    // Drive computes a fresh heading each tick. Layer the short contact
+    // response over it without changing steering or lateral velocity.
+    const heading = drive.yaw;
+    this.nudge *= Math.exp(-dt / rules.paint.yawDecay);
+    drive.yaw = heading + this.nudge;
+    const lateral = drive.lateralSpeed * dt;
     for (const car of this.cars) {
-      const before = car.ahead;
+      const dz = car.ahead;
+      if (dz > rules.playerLength + longest) break;
       const closing = advance - car.speed * dt;
-      const dz = car.ahead = car.at - this.distance;
-      if (dz > rules.playerLength + longest) continue;
+      const before = dz + closing;
       const dx = car.x - drive.x;
-      if (touches(drive, car.type, dx, dz)) {
-        this.hit = car;
-        return;
-      }
-      // A previously passed car can catch up under braking, but pays only once.
+      const body = separation(drive.yaw, car.type, dx, dz);
+      this.contact(car, drive, dx, lateral, before, body);
+      if (this.hit) return;
       if (car.passed) continue;
-      // At 325 km/h we close over 40 cm per tick. Sample both ends of
-      // the part of this tick spent alongside the NPC, including partial
-      // ticks at its bumpers. Only pay once our rear bumper clears.
-      const half = car.type.length / 2;
-      if (closing > 0 && closing >= dt * rules.minPassKmh / 3.6 && before >= -half && dz <= half) {
-        const lateral = drive.lateralSpeed * dt;
-        const enter = dx + lateral * Math.min(1, (half - dz) / closing);
-        const exit = dx + lateral * Math.max(0, (-half - dz) / closing);
-        const gap = Math.min(Math.abs(enter), Math.abs(exit)) - (rules.playerWidth + car.type.width) / 2;
-        car.closest = Math.min(car.closest, gap);
+      if (dz > body.span) {
+        car.closest = Infinity;
+        continue;
       }
-      if (dz < -(rules.playerLength + car.type.length) / 2) {
+      if (closing > 0 && closing + 1e-12 >= dt * rules.minPassKmh / 3.6 && before >= -body.span) {
+        // Include the fractional ticks at entry and exit, while the two
+        // longitudinal projections overlap.
+        const enter = Math.min(1, (body.span - dz) / closing);
+        const exit = Math.max(0, (-body.span - dz) / closing);
+        const gapAt = t => t === 0 ? body.gap
+          : separation(drive.yaw, car.type, dx + lateral * t, dz + closing * t).gap;
+        car.closest = Math.max(0, Math.min(car.closest ?? Infinity, gapAt(enter), gapAt(exit)));
+      }
+      if (dz < -body.span) {
         car.passed = true;
-        if (car.closest <= rules.nearGap) {
-          this.award = ++this.combo * rules.points;
-          this.score += this.award;
-          this.remaining = rules.comboSeconds;
-          this.popup = rules.popupSeconds;
-        }
+        this.scoring.pass(car.closest ?? Infinity, drive.speed * 3.6);
       }
     }
+    drive.yaw = this.previousYaw = heading + this.nudge;
     const { behind, ahead } = recycleLimits(inside);
-    while (this.cars.length && this.cars[0].ahead < -behind) this.cars.shift();
+    while (this.cars.length && this.cars[0].ahead < -behind) {
+      const { ahead, speed } = this.cars.shift();
+      if (ahead >= -scoring.behind) this.trailing.push({ ahead, speed });
+    }
     while (this.forks.length && this.forks[0].end + this.forks[0].offset < this.distance - behind) this.forks.shift();
     if (this.clock.time >= (this.nextCheck ?? 0)) {
       this.retime();

@@ -31,12 +31,31 @@ Press **M** to mute or unmute all sound. Audio starts with the first driving
 key or click. **SFX volume** adjusts the gearbox and limiter pops.
 Passing with less than 0.3 m of side clearance gives the camera a small kick.
 
-Pass within one metre of a vehicle at a closing speed of at least 15 km/h
-to earn 100 points when your rear bumper clears it. Another near miss within
-4.8 seconds increases the multiplier and resets the countdown. If the
-timer runs out, your score stays and the next chain starts at ×1.
+Close by at least 15 km/h and pass within one metre to score when your
+rear bumper clears the other vehicle. Each pass earns 100 points plus up
+to 150 for clearance (one metre to zero) and 150 for speed (100 to 325 km/h).
+Both bonuses scale linearly. A shallow side scrape earns 50 points for
+trading paint and costs 10 km/h. Pull more than a metre clear before
+trading paint with that car again. Completing a qualifying pass still
+earns its own award.
 
-A collision with traffic freezes the view. After 0.6 seconds, press **R**
+Manual adds 10% and Assists Off adds 20%. Each award uses the lowest
+combined percentage driven so far in the run, rounded to whole points.
+A streak counts near misses. It ends after 4.8 seconds without one or
+after more than a second below local traffic speed plus 10 km/h.
+Breaking a streak or braking leaves your points intact.
+
+The crash summary shows score, time, points per minute and the local
+best with its time. Starting in a forced section or adjusting the score
+with **[** and **]** in the **F** guide excludes the run from records.
+Those keys subtract or add 5,000 points while the guide is visible.
+
+For per-run notifications, listen on `run.scoring` using `addEventListener`.
+The `pass` event carries `{ points, clearance, speed }` in `event.detail`,
+with metres and player km/h. The `paint` event carries `{ points }`.
+The `streakStarted` and `streakBroken` events have no payload.
+
+A crash freezes the view. After 0.6 seconds, press **R**
 to start a fresh run. **P** toggles the current pattern, including on the
 crash frame. **L** shows the planned routes. For a full-throttle run, hold
 **W** and steer along **blue** from the approach through each fork. On the
@@ -112,7 +131,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
   `traffic.transitionSeconds` controls blending around boundaries.
 - `traffic.laneOffset` limits the shift from lane centre in metres.
 - `traffic.revealSeconds` sets the minimum warning on both views.
-- `rules` sets the collision margins, pass threshold, scoring, combo window and restart delay.
+- `rules` sets collision margins, pass thresholds, paint contact limits and effects, and restart delay.
+- `scoring` sets awards, setup percentages, streak timing, traffic sampling, popups and the debug step.
 - `lights` adjusts rear LED and lens intensity.
 
 - Increase `turnInTime` for a slower steering response. Reduce `returnTime` for quicker recovery.
@@ -154,10 +174,12 @@ averaged 2.33, 1.76 and 1.65 seconds. At default settings, omitted placements
 left openings above the usual rest window in 741 of 5,440 Easy gaps, 446 of
 4,096 Medium gaps and 597 of 3,040 Hard gaps. The metre floors held throughout.
 
-Run `node scripts/straight.js` to drive each divider and both edges at
-top speed without steering. It reports survival from launch (including
-each section’s approach) and mean score for 128 seeds per line and section.
-The cutoff is 60 s. Set `TRAFFIC_SEEDS` to change the sample size.
+Run `node scripts/straight.js` to compare straight driving from the normal
+200 km/h start, straight driving along the three dividers and both edges
+at 325 km/h, and a 325 km/h replay of the blue route. Rates use total
+points divided by total minutes driven up to impact or 60 seconds, including
+the approach. Set `TRAFFIC_SEEDS` to change the default of 128 seeds per
+line and section.
 
 Run `node --test` to check the default traffic settings headlessly with the
 game's steering, braking and collisions. Use `TRAFFIC_SEEDS=128 node --test`

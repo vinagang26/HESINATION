@@ -4,7 +4,7 @@ import { Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { blurWorld, MotionBlur } from './motionBlur.js';
 import { Wind } from './wind.js';
-import { handling, camera, cockpit, wind, sound, rules, traffic, lights, laneCount, cluster } from './config.js';
+import { handling, camera, cockpit, wind, sound, rules, scoring, traffic, lights, laneCount, cluster } from './config.js';
 import { Cockpit } from './cockpit.js';
 import { Chase } from './chase.js';
 import { rollingDrive } from './path.js';
@@ -12,10 +12,11 @@ import { isActionPress, keyboard } from './input.js';
 import { loadAMG } from './amg.js';
 import { setupLighting } from './lighting.js';
 import { buildHighway } from './highway.js';
+import { loadBest } from './scoring.js';
 import { Traffic } from './traffic.js';
 import { fleet } from './vehicles.js';
 import { pathOverlay } from './pathOverlay.js';
-import { loadCluster, configureCluster, showHUD, showStats, toggleStats, resetStats } from './hud.js';
+import { loadCluster, configureCluster, showHUD, showStats, toggleStats, resetStats, scoreKey } from './hud.js';
 
 const status = document.getElementById('status');
 
@@ -42,6 +43,7 @@ async function start() {
       Object.assign(wind, next.wind);
       Object.assign(sound, next.sound);
       Object.assign(rules, next.rules);
+      Object.assign(scoring, next.scoring);
       // Fleet buffers use class identity as the key. Rebuild only if a
       // model definition changes, preserving the pool on other live edits.
       if (JSON.stringify(traffic.vehicles) !== JSON.stringify(next.traffic.vehicles)) return location.reload();
@@ -95,6 +97,7 @@ async function start() {
   resize();
 
   let drive, run, pausedAt, restartAt, forced = null;
+  let best = loadBest();
   const clock = new GameClock();
   options = settings(paused => {
     input.clear();
@@ -126,7 +129,12 @@ async function start() {
     clock.remainder = 0;
     restartAt = Infinity;
     drive = rollingDrive();
-    run = new Traffic(Math.random, forced, drive);
+    run = new Traffic(Math.random, forced, drive, options.driving);
+    run.onPaint = car => {
+      // Use the existing close-pass pulse once, even before centre crossing.
+      chase.kicked.add(car);
+      if (wind.shake) chase.passPulse = 1;
+    };
     chase.reset();
     seat.reset();
     chase.x = drive.x;
@@ -153,6 +161,7 @@ async function start() {
     }
     if (event.code === 'Digit6' || event.code === 'Numpad6') options.toggleRoll();
     if (event.code === 'KeyF') toggleStats();
+    if (!run.hit) scoreKey(event.code, run.scoring);
     if (event.code === 'KeyK') toggleWheelDebug();
     if (event.code === 'KeyU') toggleHUD();
     if (event.code === 'KeyC') {
@@ -189,6 +198,7 @@ async function start() {
     chase.update(dt, drive, run.hit ? [] : run.cars);
     seat.update(dt, drive, (drive.speed - speed) / dt, (drive.lateralSpeed - lateral) / dt);
     if (run.hit) {
+      best = run.scoring.finish(best);
       restartAt = performance.now() + rules.freezeSeconds * 1000;
       audio.setCrashed(true);
     }
@@ -203,11 +213,11 @@ async function start() {
       if (!run.hit) clock.advance(time, simulate);
       if (!clock.shouldRender(time, options.fps)) return;
     }
-    moveRoad(drive.distance);
+    moveRoad(drive.distance, options.effects.roadside);
     moveTraffic(run.cars);
     moveCar(drive, inside);
     if (line.visible) line.update(run);
-    showHUD(drive, run, (options.paused ? pausedAt : time) >= restartAt);
+    showHUD(drive, run, (options.paused ? pausedAt : time) >= restartAt, best);
     dirty = false;
     const rollScale = options.effects.roll / 100;
     if (chase.rollScale !== rollScale) chase.setRollScale(rollScale);
@@ -219,7 +229,7 @@ async function start() {
     const view = inside ? seat.camera : chase.camera;
     if (options.effects.blur === 'off' || options.paused || run.hit) renderer.render(scene, view);
     else blur.render(renderer, scene, view, drive.distance, camera.blur, options.effects.blur, inside);
-    if (!options.paused) showStats(time, renderer.info.render, run.cars.length);
+    if (!options.paused) showStats(time, renderer.info.render, run.cars.length, run.scoring.pointsPerMinute);
   }
   frame(performance.now());
   status.remove();

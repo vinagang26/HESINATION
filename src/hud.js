@@ -1,8 +1,10 @@
+import { scoring } from './config.js';
+
 const byId = id => document.getElementById(id);
-const speed = byId('speed'), score = byId('score'), combo = byId('combo');
+const speed = byId('speed'), score = byId('score'), streak = byId('streak');
 const gear = byId('current-gear'), rpm = byId('rpm');
 const cluster = byId('cluster'), segments = byId('segments'), tick = byId('shift-tick');
-const timer = byId('timer'), reward = byId('reward');
+const rewards = byId('rewards');
 const crash = byId('crash'), pattern = byId('pattern');
 const section = byId('section');
 const modes = document.querySelectorAll('[data-mode]');
@@ -109,7 +111,12 @@ function showCluster(drive) {
   }
 }
 
-export function showHUD(drive, run, canRestart) {
+function duration(seconds) {
+  const tenths = Math.round(seconds * 10);
+  return Math.floor(tenths / 600) + ':' + ((tenths % 600) / 10).toFixed(1).padStart(4, '0');
+}
+
+export function showHUD(drive, run, canRestart, best) {
   const mode = run.clock.forced ?? 'auto';
   if (mode !== selected) {
     for (const hint of modes) hint.classList.toggle('selected', hint.dataset.mode === mode);
@@ -119,18 +126,24 @@ export function showHUD(drive, run, canRestart) {
   write(section, run.section === 'mix' ? 'mix' : run.section + suffix);
   if (!pattern.hidden) write(pattern, run.pattern ?? '');
   showCluster(drive);
-  write(score, points.format(run.score));
-  timer.hidden = combo.hidden = run.combo === 0;
-  if (run.combo) {
-    write(combo, '×' + run.combo);
-    write(timer, run.remaining.toFixed(1) + ' s');
-  }
-  reward.hidden = !run.popup || canRestart;
-  if (!reward.hidden) {
-    write(reward, 'Near miss  +' + points.format(run.award));
-    reward.style.opacity = Math.min(1, run.popup / 0.15);
+  const { score: total, streak: count, popups, seconds, pointsPerMinute } = run.scoring;
+  write(score, points.format(total));
+  streak.hidden = !count;
+  if (count) write(streak, 'Streak ' + count);
+  rewards.hidden = !popups.length || canRestart;
+  while (rewards.childElementCount > popups.length) rewards.lastChild.remove();
+  for (const [i, popup] of popups.entries()) {
+    const line = rewards.children[i] ?? rewards.appendChild(document.createElement('div'));
+    const label = popup.type === 'paint' ? 'Trading paint' : 'Near miss';
+    write(line, label + ' +' + points.format(popup.points));
+    line.style.opacity = Math.min(1, (popup.until - seconds) / 0.15);
   }
   crash.hidden = !canRestart;
+  if (canRestart) {
+    write(byId('result'), 'Score ' + points.format(total) + ' · Time ' + duration(seconds));
+    write(byId('best'), best ? 'Best ' + points.format(best.score) + ' · Time ' + duration(best.seconds) : 'Best —');
+    write(byId('rate'), points.format(pointsPerMinute) + ' points per minute');
+  }
 }
 
 const debug = byId('debug'), stats = byId('stats');
@@ -143,11 +156,19 @@ export function resetStats() {
 
 export function toggleStats() {
   debug.hidden = !debug.hidden;
+  write(byId('subtract-score'), '[ −' + points.format(scoring.debugStep));
+  write(byId('add-score'), '] +' + points.format(scoring.debugStep));
   resetStats();
 }
 
+export function scoreKey(code, runScore) {
+  if (debug.hidden || byId('hud').classList.contains('hud-hidden')) return;
+  if (code === 'BracketLeft') runScore.adjust(-1);
+  if (code === 'BracketRight') runScore.adjust(1);
+}
+
 // Use animation timestamps independently of the capped physics clock and crashes.
-export function showStats(time, render, activeCars) {
+export function showStats(time, render, activeCars, pointsPerMinute) {
   if (debug.hidden) return;
   if (sampleStart === undefined) {
     sampleStart = time;
@@ -159,7 +180,8 @@ export function showStats(time, render, activeCars) {
   if (elapsed < 250) return;
   const ms = elapsed / frames;
   write(stats, `${(1000 / ms).toFixed(1)} FPS · ${ms.toFixed(1)} ms/frame\n` +
-    `${render.calls} draw calls · ${points.format(render.triangles)} triangles · ${activeCars} active NPCs`);
+    `${render.calls} draw calls · ${points.format(render.triangles)} triangles · ${activeCars} active NPCs\n` +
+    `${points.format(pointsPerMinute)} points per minute`);
   sampleStart = time;
   frames = 0;
 }

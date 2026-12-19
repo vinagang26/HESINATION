@@ -2,6 +2,7 @@ import {
   BoxGeometry, CanvasTexture, Color, InstancedMesh, Mesh, MeshStandardMaterial,
   Object3D, PlaneGeometry, RepeatWrapping, SRGBColorSpace,
 } from 'three';
+import { buildRoadside } from './roadside.js';
 import { laneCount } from './config.js';
 
 export const laneWidth = 3.85;
@@ -94,9 +95,11 @@ export function buildHighway(scene) {
   });
   scene.add(rails);
 
-  return distance => {
+  const moveRoadside = buildRoadside(scene, halfWidth);
+  return (distance, roadside) => {
     const phase = distance % period;
     map.offset.y = phase / period + 0.85;
     rails.position.z = phase;
+    moveRoadside(distance, phase, roadside);
   };
 }

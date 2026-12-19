@@ -42,7 +42,7 @@ body:has(#settings.preview:not([hidden])) canvas { opacity: 0.84; }
   pointer-events: none;
   user-select: none;
 }
-.label, .hints span, #timer, #pattern { opacity: var(--quiet); }
+.label, .hints span, #pattern { opacity: var(--quiet); }
 .hints { display: flex; flex-wrap: wrap; gap: 0 1.5em; }
 .hints span { white-space: nowrap; transition: var(--fade); }
 .hints .selected { opacity: 1; }
@@ -64,7 +64,7 @@ body:has(#settings.preview:not([hidden])) canvas { opacity: 0.84; }
   text-align: center;
   padding: 1em 0;
 }
-#score, #combo, #crash strong {
+#score, #crash strong {
   font-style: italic;
   font-weight: 800;
   letter-spacing: -0.045em;
@@ -113,9 +113,8 @@ body:has(#settings.preview:not([hidden])) canvas { opacity: 0.84; }
 #segments.limiting { animation: limiter var(--fade-ms) ease-in-out infinite alternate; }
 @keyframes limiter { from { opacity: 1; } to { opacity: var(--flash); } }
 #score { font-size: clamp(24px, 3vw, 54px); }
-#combo { font-size: clamp(16px, 1.7vw, 30px); }
-#timer { position: absolute; top: calc(100% + 4px); }
-#reward { margin-bottom: 0.5em; }
+#rewards { margin-bottom: 0.5em; }
+#crash .label { margin-top: 1em; }
 
 #gear, #settings { pointer-events: auto; }
 button, fieldset, legend, input {
