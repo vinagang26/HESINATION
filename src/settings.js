@@ -1,4 +1,4 @@
-import { cockpit } from './config.js';
+import { camera, cockpit } from './config.js';
 
 const storageKey = 'hesination.settings';
 
@@ -74,6 +74,16 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   const percent = document.getElementById('sfx-percent');
   const caps = panel.elements.fps;
   const { transmission, assists, glass } = panel.elements;
+  const blur = panel.elements.motionBlur;
+  const roll = document.getElementById('roll');
+  roll.max = camera.roll.maxPercent;
+  roll.defaultValue = camera.roll.percent;
+  for (const radio of blur) radio.defaultChecked = radio.value === camera.blur.defaultLevel;
+  const effects = {};
+  function showEffects() {
+    document.getElementById('blur-guide').textContent = '5 Blur ' + effects.blur;
+    document.getElementById('roll-guide').textContent = '6 Roll ' + effects.roll + '%';
+  }
   const driving = {};
   const shifts = document.getElementById('shifts');
 
@@ -82,6 +92,8 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   let saved;
   try {
     saved = JSON.parse(localStorage.getItem(storageKey));
+    if (['off', 'low', 'high'].includes(saved?.motionBlur)) blur.value = saved.motionBlur;
+    if (Number.isFinite(saved?.roll)) roll.value = saved.roll;
     if (Number.isInteger(saved?.fov)) slider.value = saved.fov;
     if (Number.isInteger(saved?.sfx)) sfx.value = saved.sfx;
     if (Number.isInteger(saved?.fps)) caps.value = String(saved.fps);
@@ -96,6 +108,11 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   controls.configure(cockpit, saved?.cockpit ?? { fovOffset: slider.valueAsNumber });
 
   function apply() {
+    effects.blur = blur.value;
+    effects.roll = roll.valueAsNumber;
+    showEffects();
+    document.getElementById('roll-percent').value = roll.value + '%';
+    roll.setAttribute('aria-valuetext', roll.value + '%');
     driving.manual = transmission.value === 'manual';
     driving.assists = assists.value === 'on';
     document.getElementById('cluster').classList.toggle('flat', glass.value === 'off');
@@ -114,6 +131,7 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         transmission: transmission.value, assists: assists.value, glass: glass.value,
+        motionBlur: blur.value, roll: roll.valueAsNumber,
         cockpit: controls.changes(),
         fov: slider.valueAsNumber, fps: Number(caps.value), sfx: sfx.valueAsNumber,
       }));
@@ -151,7 +169,17 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   });
   apply();
   return {
-    driving,
+    driving, effects,
+    // Debug comparisons leave the saved settings and form defaults untouched.
+    toggleBlur() {
+      effects.blur = effects.blur === 'off'
+        ? (blur.value === 'off' ? camera.blur.defaultLevel : blur.value) : 'off';
+      showEffects();
+    },
+    toggleRoll() {
+      effects.roll = effects.roll ? 0 : roll.valueAsNumber || camera.roll.percent;
+      showEffects();
+    },
     refreshCockpit() {
       controls.configure(cockpit, controls.changes());
       controls.apply(slider.valueAsNumber);

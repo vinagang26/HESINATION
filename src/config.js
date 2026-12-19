@@ -73,9 +73,37 @@ export const camera = {
   rise: 0.14,            // extra height at top speed
   speedTime: 0.35,       // smooths changes in FOV, distance and height
   followTime: 0.11,      // lateral camera lag when steering
-  aimTime: 0.16,         // smoothing for pan and bank
+  aimTime: 0.16,         // smoothing for pan
   panDeg: 1.55,          // look into a lane change
-  bankDeg: 0.42,         // camera roll during a lane change
+  roll: {
+    chaseDeg: 3,        // Degrees to lean into a full turn in chase view.
+    cockpitDeg: 2.5,    // Degrees to tilt the driver's head at full steer.
+    startKmh: 20,       // Keep the camera level below this speed.
+    fullKmh: 155,       // Reach the full steering response at this speed.
+    leanTime: 0.13,     // Seconds to ease into the turn.
+    returnTime: 0.19,   // Seconds to ease back to level.
+    percent: 100,       // Default share of the configured roll angles.
+    maxPercent: 150,    // Upper end of the camera roll slider.
+  },
+  blur: {
+    defaultLevel: 'low', // Start new players with this amount of blur.
+    startKmh: 120,       // Begin blurring above this speed.
+    fullKmh: 325,        // Reach full blur at this speed.
+    speedTime: 0.16,     // Seconds to smooth speed changes.
+    throttleBoost: 0.22, // Extra fraction of blur on a sudden throttle press.
+    throttleTime: 0.38,  // Seconds for the throttle boost to settle.
+    chase: 0.40,         // Share of the camera motion to smear in chase view.
+    cockpit: 0.52,       // Share of the camera motion to smear in cockpit view.
+    referenceFps: 60,    // Use one frame at this rate as the exposure time.
+    antialiasSamples: 2, // Smooth distant road edges before blurring.
+    maxPixels: 48,       // Longest streak in drawing buffer pixels on High.
+    sharpRadius: 0.24,   // Keep this fraction of the distance to the screen edge clear.
+    edgeRadius: 0.88,    // Reach full blur this far from the centre.
+    nearMetres: 10,      // Nearby objects get the full effect up to this distance.
+    farMetres: 52,       // Fade out the effect completely at this distance.
+    low:  { strength: 0.55, samples: 8 },  // Shorter streaks and fewer samples on Low.
+    high: { strength: 1, samples: 12 },    // Full streak length and smoother sampling on High.
+  },
 
   // Longitudinal camera motion. Positive distances are magnitudes.
   throttleBack: 0.32,    // extra metres behind the car at full throttle

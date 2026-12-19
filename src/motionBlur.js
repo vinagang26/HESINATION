@@ -1,0 +1,182 @@
+import {
+  DepthTexture, Group, HalfFloatType, MathUtils, Matrix4, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget,
+} from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+
+const WORLD = 1;
+
+// Keep the player, driver, wind and guides on the original layer. New road
+// and fleet meshes join the world layer even when pools grow during a run.
+export function blurWorld(scene, ...cameras) {
+  const world = new Group();
+  world.addEventListener('childadded', ({ child }) => child.layers.set(WORLD));
+  scene.add(world);
+  for (const camera of cameras) camera.layers.enable(WORLD);
+  scene.traverse(object => {
+    if (!object.isLight) return;
+    object.layers.enable(WORLD);
+    object.shadow?.camera.layers.enable(WORLD);
+  });
+  return world;
+}
+
+const fragmentShader = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D image, depths;
+  uniform mat4 clipToWorld, worldToPrevious;
+  uniform vec2 resolution, radii, distances;
+  uniform vec3 eye;
+  uniform float exposure, maxPixels;
+  uniform int samples;
+
+  vec3 blur(float depth) {
+    vec2 ndc = vUv * 2.0 - 1.0;
+    float edge = smoothstep(radii.x, radii.y, length(ndc));
+    if (edge == 0.0 || depth >= 1.0) return texture2D(image, vUv).rgb;
+
+    vec4 world = clipToWorld * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+    world /= world.w;
+    float nearWeight = 1.0 - smoothstep(distances.x, distances.y, distance(world.xyz, eye));
+    vec4 previous = worldToPrevious * world;
+    if (nearWeight == 0.0 || previous.w <= 0.0) return texture2D(image, vUv).rgb;
+
+    vec2 velocity = (ndc - previous.xy / previous.w) * 0.5 * resolution;
+    float pixels = length(velocity);
+    float span = min(maxPixels, pixels * exposure * edge * nearWeight);
+    if (span < 1.0) return texture2D(image, vUv).rgb;
+    vec2 stepUv = velocity / pixels / resolution * (span / float(samples - 1));
+    vec2 uv = vUv - stepUv * (0.5 * float(samples - 1));
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < samples; ++i) {
+      sum += texture2D(image, uv).rgb;
+      uv += stepUv;
+    }
+    return sum / float(samples);
+  }
+
+  void main() {
+    float depth = texture2D(depths, vUv).x;
+    gl_FragDepth = depth;
+    gl_FragColor = vec4(blur(depth), 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }
+`;
+
+function createPass(samples) {
+  const target = new WebGLRenderTarget(1, 1, {
+    type: HalfFloatType, samples, depthTexture: new DepthTexture(1, 1),
+  });
+  const uniforms = {
+    image: { value: target.texture }, depths: { value: target.depthTexture },
+    clipToWorld: { value: new Matrix4() }, worldToPrevious: { value: new Matrix4() },
+    eye: { value: new Vector3() }, resolution: { value: new Vector2() },
+    radii: { value: new Vector2() }, distances: { value: new Vector2() },
+    exposure: { value: 0 }, maxPixels: { value: 0 }, samples: { value: 0 },
+  };
+  const quad = new FullScreenQuad(new ShaderMaterial({
+    uniforms, fragmentShader,
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = vec4(position.xy, 0.0, 1.0);
+      }
+    `,
+  }));
+  return { target, quad, uniforms };
+}
+
+export class MotionBlur {
+  previous = new Matrix4();
+  shift = new Matrix4();
+  elapsed = 0;
+  strength = 0;
+  throttle = 0;
+
+  reset() {
+    this.previousDistance = undefined;
+    this.elapsed = this.strength = this.throttle = 0;
+  }
+
+  disable() {
+    this.reset();
+    if (!this.pass) return;
+    this.pass.target.dispose();
+    this.pass.quad.material.dispose();
+    this.pass.quad.dispose();
+    this.pass = undefined;
+  }
+
+  // Integrate at the physics rate, even when the frame cap skips a render.
+  update(dt, drive, tune) {
+    this.elapsed += dt;
+    const speed = MathUtils.smoothstep(drive.speed, tune.startKmh / 3.6, tune.fullKmh / 3.6);
+    this.throttle = MathUtils.damp(this.throttle, drive.throttle, 1 / tune.throttleTime, dt);
+    const boost = Math.max(0, drive.throttle - this.throttle) * tune.throttleBoost;
+    this.strength = speed === 0 ? 0
+      : MathUtils.damp(this.strength, speed * (1 + boost), 1 / tune.speedTime, dt);
+  }
+
+  render(renderer, scene, camera, distance, tune, level, inside) {
+    if (this.previousDistance === undefined || this.strength === 0) {
+      renderer.render(scene, camera);
+    } else {
+      const { target, quad, uniforms: u } = this.pass ??= createPass(tune.antialiasSamples);
+      const size = renderer.getDrawingBufferSize(u.resolution.value);
+      target.setSize(size.x, size.y);
+      const preset = tune[level];
+      const view = inside ? tune.cockpit : tune.chase;
+
+      u.maxPixels.value = tune.maxPixels * preset.strength;
+      u.samples.value = preset.samples;
+      u.radii.value.set(tune.sharpRadius, tune.edgeRadius);
+      u.distances.value.set(tune.nearMetres, tune.farMetres);
+
+      const background = scene.background;
+      const mask = camera.layers.mask;
+      const { autoClear, info, shadowMap } = renderer;
+      const { autoReset } = info;
+      const { autoUpdate } = shadowMap;
+      try {
+        camera.layers.set(WORLD);
+        renderer.setRenderTarget(target);
+        renderer.render(scene, camera);
+      } finally {
+        renderer.setRenderTarget(null);
+        camera.layers.mask = mask;
+      }
+
+      // The road scrolls toward +Z. Undo that travel in metres, independent
+      // of the repeating road texture, before projecting into the last frame.
+      // Above the physics rate, duplicate frames reuse the last motion.
+      if (this.elapsed > 0) {
+        this.shift.makeTranslation(0, 0, this.previousDistance - distance);
+        u.worldToPrevious.value.multiplyMatrices(this.previous, this.shift);
+        u.exposure.value = view * preset.strength * this.strength / (this.elapsed * tune.referenceFps);
+      }
+      u.clipToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+      u.eye.value.setFromMatrixPosition(camera.matrixWorld);
+
+      // Carry world depth to the canvas so the sharp player still occludes
+      // correctly. Count every draw in F, but only render the shadows once.
+      try {
+        info.autoReset = false;
+        quad.render(renderer);
+        camera.layers.set(0);
+        scene.background = null;
+        renderer.autoClear = shadowMap.autoUpdate = false;
+        renderer.render(scene, camera);
+      } finally {
+        renderer.autoClear = autoClear;
+        shadowMap.autoUpdate = autoUpdate;
+        info.autoReset = autoReset;
+        camera.layers.mask = mask;
+        scene.background = background;
+      }
+    }
+    this.previous.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.previousDistance = distance;
+    this.elapsed = 0;
+  }
+}

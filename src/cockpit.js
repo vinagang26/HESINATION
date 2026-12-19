@@ -53,7 +53,8 @@ export class Cockpit {
     const dy = chase.camera.position.y - (base.height + base.rise * chase.speedFactor);
     const shake = chase.wind.shake ? t.shake : 0;
     cam.position.set(this.side * t.movement + dx * shake, dy * shake, this.surge * t.movement);
-    cam.rotation.set(-MathUtils.degToRad(t.pitchDeg), -MathUtils.degToRad(this.look), 0, 'YXZ');
+    cam.rotation.set(-MathUtils.degToRad(t.pitchDeg), -MathUtils.degToRad(this.look),
+      MathUtils.degToRad(chase.roll * base.roll.cockpitDeg * chase.rollScale), 'YXZ');
     cam.fov = t.fov + chase.fovOffset
       + t.speedFovScale * (base.fovAtSpeed - base.fov) * chase.speedFactor
       + t.kickFovScale * base.kickFov * Math.max(0, chase.kick - chase.baseline);

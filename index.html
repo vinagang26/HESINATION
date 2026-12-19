@@ -51,6 +51,9 @@
             <span>L Routes</span><span>P Pattern</span><span>F FPS</span><span>K Wheel axis</span>
           </div>
           <div class="hints">
+            <span id="blur-guide">5 Blur</span><span id="roll-guide">6 Roll</span>
+          </div>
+          <div class="hints">
             <span data-mode="auto">0 Auto</span>
             <span data-mode="easy">1 Easy</span>
             <span data-mode="medium">2 Medium</span>
@@ -91,6 +94,17 @@
           <label for="fov">Chase FOV offset</label>
           <output for="fov" id="degrees"></output>
           <input type="range" id="fov" min="-15" max="15" value="0">
+          <fieldset class="driving">
+            <legend>Motion blur</legend>
+            <div class="caps">
+              <label><input type="radio" name="motionBlur" value="off">Off</label>
+              <label><input type="radio" name="motionBlur" value="low">Low</label>
+              <label><input type="radio" name="motionBlur" value="high">High</label>
+            </div>
+          </fieldset>
+          <label for="roll">Camera roll</label>
+          <output for="roll" id="roll-percent"></output>
+          <input type="range" id="roll" min="0">
           <label for="sfx">SFX volume</label>
           <output for="sfx" id="sfx-percent"></output>
           <input type="range" id="sfx" min="0" max="100" value="100">

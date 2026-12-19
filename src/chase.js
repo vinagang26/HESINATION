@@ -13,6 +13,12 @@ function vibration(phase, [weight, first, second]) {
   return weight * Math.sin(phase * first) + (1 - weight) * Math.sin(phase * second);
 }
 
+// Positive steering is right. A curved road can supply a signed turn here.
+export function getRollTarget(drive, tune) {
+  const turn = MathUtils.clamp(drive.turn, -1, 1);
+  return -turn * MathUtils.smoothstep(drive.speed * 3.6, tune.startKmh, tune.fullKmh);
+}
+
 export class Chase {
   constructor(tune, wind) {
     this.tune = tune;
@@ -22,6 +28,12 @@ export class Chase {
   }
 
   fovOffset = 0;
+  rollScale = 1;
+
+  setRollScale(scale) {
+    this.rollScale = scale;
+    this.camera.rotation.z = MathUtils.degToRad(this.roll * this.tune.roll.chaseDeg * scale);
+  }
 
   setFovOffset(offset) {
     this.fovOffset = offset;
@@ -31,7 +43,7 @@ export class Chase {
 
   reset() {
     this.dynamicFov = this.tune.fov;
-    this.x = this.pan = this.speedFactor = this.phase = 0;
+    this.x = this.roll = this.pan = this.speedFactor = this.phase = 0;
     this.lastSpeed = this.kick = this.baseline = this.braking = this.surge = 0;
     this.passPulse = 0;
     this.kicked = new WeakSet();
@@ -52,6 +64,10 @@ export class Chase {
     this.speedFactor = follow(this.speedFactor, MathUtils.smoothstep(response, 0, top), t.speedTime);
     this.x = follow(this.x, drive.x, t.followTime);
     this.pan = follow(this.pan, drive.lateralSpeed / drive.tune.lateralSpeed, t.aimTime);
+
+    const target = getRollTarget(drive, t.roll);
+    const easingOut = Math.abs(target) < Math.abs(this.roll) && target * this.roll >= 0;
+    this.roll = follow(this.roll, target, easingOut ? t.roll.returnTime : t.roll.leanTime);
 
     // The fast envelope jumps ahead of the slow one on a burst of acceleration.
     // Their difference fades away even while the driver holds the throttle.
@@ -102,7 +118,7 @@ export class Chase {
     cam.rotation.set(
       -MathUtils.degToRad(t.tiltDeg),
       -MathUtils.degToRad(this.pan * t.panDeg),
-      MathUtils.degToRad(this.pan * t.bankDeg),
+      MathUtils.degToRad(this.roll * t.roll.chaseDeg * this.rollScale),
       'YXZ'
     );
   }
