@@ -1,5 +1,5 @@
 import { responseKmh } from './drive.js';
-import { rules, traffic } from './config.js';
+import { flowKmh, rules, traffic } from './config.js';
 import { MathUtils, PerspectiveCamera } from 'three';
 
 function cameraKick(closing, gap, t) {
@@ -74,11 +74,11 @@ export class Chase {
     // Sample the exact crossing within this physics step, even with audio muted.
     this.passPulse = follow(this.passPulse, 0, t.passDecay);
     const forward = Math.sqrt(Math.max(0, drive.speed ** 2 - drive.lateralSpeed ** 2));
-    const closing = forward - traffic.cruiseKmh / 3.6;
-    if (closing > 0 && wind.shake) {
+    if (wind.shake) {
       for (const car of cars) {
         if (car.ahead > 0) break;
-        if (car.ahead <= -closing * dt || this.kicked.has(car)) continue;
+        const closing = forward - (car.speed ?? flowKmh(traffic.sections.easy) / 3.6);
+        if (closing <= 0 || car.ahead <= -closing * dt || this.kicked.has(car)) continue;
         this.kicked.add(car);
         const dx = car.x - drive.x - drive.lateralSpeed * (car.ahead / closing);
         const clearance = Math.abs(dx) - (rules.playerWidth + car.type.width) / 2;

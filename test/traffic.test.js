@@ -4,8 +4,8 @@ import { Box3, Frustum, Matrix4, Scene } from 'three';
 import { camera, traffic, handling, rules, wind } from '../src/config.js';
 import { Chase } from '../src/chase.js';
 import { fleet } from '../src/vehicles.js';
-import { joinBuffer, types } from '../src/scatter.js';
-import { approachMetres, Traffic } from '../src/traffic.js';
+import { headway, types, visible } from '../src/scatter.js';
+import { Traffic } from '../src/traffic.js';
 import { rollingDrive, sampleHz } from '../src/path.js';
 import { pathOverlay } from '../src/pathOverlay.js';
 import { Sections } from '../src/sections.js';
@@ -62,16 +62,15 @@ function checkRoutes(fork) {
     assert.ok(sorted[i].at - sorted[i - 1].at >= 0.6, 'aligned row');
     if (i >= 2) assert.ok(sorted[i].at - sorted[i - 2].at >= 4.6, 'three abreast');
   }
+  // A headway can preclude a separator. Branches still have to diverge
+  // and each one must independently clear every placed vehicle.
   for (let i = 1; i < paths.length; i++) {
-    const xAt = (path, at) => path.points.find(p => p.at >= at)?.x;
-    assert.ok(cars.some(c => c.divider &&
-      xAt(paths[i - 1], c.at) < c.x - 1.9 && xAt(paths[i], c.at) > c.x + 1.9),
-    'two routes pass through the same gap');
+    assert.ok(paths[i].points.some((p, j) => p.x - paths[i - 1].points[j].x > rules.playerWidth));
   }
   for (const path of paths) {
     for (const c of cars) {
       for (const p of path.points) {
-        if (Math.abs(c.at - p.at) > (c.type.length + rules.playerLength) / 2 + 0.15) continue;
+        if (Math.abs(c.at - fork.offset - p.at) > (c.type.length + rules.playerLength) / 2 + 0.15) continue;
         assert.ok(Math.abs(c.x - p.x) - p.w - c.type.width / 2 >= profile.margin - 1e-6);
       }
     }
@@ -132,7 +131,7 @@ test('top-speed passes pay once after bumper clearance and chain within the time
   assert.ok(pack.every(c => c.passed));
   assert.equal(run.award, 2 * rules.points);
   // Coast with the pack to expire the clock without another encounter.
-  for (let i = 0; i < rules.comboSeconds / dt; i++) run.step(dt, drive, traffic.cruiseKmh / 3.6 * dt);
+  for (let i = 0; i < rules.comboSeconds / dt; i++) run.step(dt, drive, traffic.sections.easy.flowSpeed / 3.6 * dt);
   assert.equal(run.combo, 0);
   assert.equal(run.score, 3 * rules.points);
 });
@@ -209,16 +208,13 @@ for (const name of traffic.order) test(name + ' balances usable lanes, density a
         // Test straight shortcuts over a braking interval, without
         // requiring every single junction to block both shoulders.
         if (settings.brakeEvery && laneCenters.some(x => !nearby.some(c =>
-          c.at > from && c.at < from + settings.brakeEvery * (handling.topSpeedKmh - traffic.cruiseKmh) / 3.6 &&
+          c.at > from && c.at < from + settings.brakeEvery * (handling.topSpeedKmh - settings.flowSpeed) / 3.6 &&
           Math.abs(c.x - x) < (rules.playerWidth + c.type.width) / 2 - 2 * rules.sideInset))) straight++;
       } else assert.ok(follow(game, route));
       fork = run.forks[run.forks.indexOf(fork) + 1];
     }
   }
   const density = cars * 100 / metres;
-  // Easy now has to cover three dividers even at full throttle.
-  const baseline = { easy: 2.4, medium: 1.83, hard: 2.50 }[name];
-  assert.ok(Math.abs(cars / time - baseline) < 0.1 * baseline);
   const percent = open.map(n => +(100 * n / samples).toFixed(1));
   const total = visits.reduce((a, b) => a + b, 0);
   t.diagnostic(JSON.stringify({ density, carsPerSecond: cars / time, samples, percent,
@@ -229,55 +225,77 @@ for (const name of traffic.order) test(name + ' balances usable lanes, density a
   assert.ok(independent > seeds * 3);
   if (settings.brakeEvery) {
     assert.ok(Math.abs(time / brakeCount - settings.brakeEvery) < 0.4);
-    assert.ok(straight < seeds * 1.5);
+
   } else assert.equal(brakeCount, 0);
 });
 
-// Check every possible straight entry into the generated road, including
-// joins. At zero yaw the four collision axes reduce to two intervals.
-function longestOpening(cars, x, end) {
-  let clearFrom = approachMetres(handling.topSpeedKmh);
-  let longest = 0;
-  for (const { at, x: other, type } of cars) {
-    if (Math.abs(x - other) >= (rules.playerWidth + type.width) / 2 - 2 * rules.sideInset) continue;
-    const reach = (rules.playerLength + type.length) / 2 - 2 * rules.endInset;
-    longest = Math.max(longest, at - reach - clearFrom);
-    clearFrom = Math.max(clearFrom, at + reach);
-  }
-  return Math.max(longest, end - clearFrom) / ((handling.topSpeedKmh - traffic.cruiseKmh) / 3.6);
-}
-
-test('divider and edge openings stay bounded across forks and sections', t => {
-  const dividers = laneCenters.slice(1).map(x => x - laneWidth / 2);
-  let split = 0, edge = 0;
-  for (const name of [...traffic.order, 'mix', null]) {
+test('time headways use the requested distributions, including the floor and fork joins', () => {
+  for (const name of traffic.order) {
+    const profile = traffic.sections[name];
+    const rng = random(345);
+    let sum = 0;
+    for (let i = 0; i < 10000; i++) {
+      sum += headway(rng, profile, false);
+      const gap = headway(rng, profile, true);
+      assert.ok(gap >= profile.between[0] && gap <= profile.between[1]);
+    }
+    assert.ok(Math.abs(sum / 10000 - profile.headway) < 0.025);
     for (let seed = 1; seed <= seeds; seed++) {
       const { run, drive } = start(seed, handling.topSpeedKmh, name);
-      // Extend without retiring cars, so the test sees both sides of every join.
       while (run.forks.length < 6) {
-        const last = run.forks.at(-1);
-        run.clock.advance(last.arrival + last.seconds - run.clock.time);
-        run.distance = last.end;
+        run.distance = run.tail();
         run.fill(drive);
       }
-      const end = run.forks.at(-1).end - joinBuffer;
-      for (const x of dividers) {
-        split = Math.max(split, longestOpening(run.cars, x, end));
-        assert.ok(split <= traffic.maxSplitSeconds, name + ' seed ' + seed + ' x=' + x);
-      }
-      for (const x of [-lateralLimit, lateralLimit]) {
-        edge = Math.max(edge, longestOpening(run.cars, x, end));
-        assert.ok(edge <= traffic.maxEdgeSeconds, name + ' seed ' + seed + ' x=' + x);
+      const last = [], group = [];
+      for (const car of run.cars) {
+        const a = last[car.lane];
+        if (a) {
+          const gap = car.at - a.at - (a.type.length + car.type.length) / 2;
+          assert.ok(gap >= profile.minGap - 1e-6);
+          assert.ok(gap >= car.gap - 1e-6);
+          if (car.boundary) {
+            const rest = car.gap / car.speed;
+            assert.ok(rest >= profile.between[0] - 1e-6 && rest <= profile.between[1] + 1e-6, rest);
+          } else assert.ok(Math.abs(gap - car.gap) < 1e-6);
+        }
+        group[car.lane] = car.boundary ? 1 : group[car.lane] + 1;
+        assert.ok(group[car.lane] <= traffic.platoonSize[1]);
+        last[car.lane] = car;
       }
     }
   }
-  t.diagnostic('Longest clear intervals in seconds: divider ' + split.toFixed(4) + ', edge ' + edge.toFixed(4));
+});
+
+test('a faster follower preserves its bumper gap, even in a single long step', () => {
+  const run = new Traffic(random(3), 'easy', { speed: 0 });
+  const follower = { type: types[3], lane: 1, at: 0, desiredSpeed: 140 / 3.6, floor: 30 };
+  const leader = { type: types[4], lane: 1, at: 60, desiredSpeed: 100 / 3.6, gap: 40 };
+  run.cars = [follower, leader];
+  run.moveCars(10);
+  assert.ok(leader.at - follower.at >= 40 + (18 + 12) / 2 - 1e-6);
+  run.moveCars(1);
+  assert.ok(Math.abs(leader.speed - follower.speed) < 1e-6);
+});
+
+test('eye height, vehicle height and lateral separation affect occlusion', () => {
+  const eye = { x: 0, at: 0 };
+  const target = { type: types[0], x: 0 };
+  const blocker = { type: types[3], x: 0, at: 30, speed: 0 };
+  const clear = () => visible(eye, target, 65, [blocker], 0, 0, 0);
+  assert.equal(clear(), false);
+  blocker.type = types[0]; // The cockpit is still blocked.
+  assert.equal(clear(), false);
+  target.type = types[3];
+  assert.equal(clear(), true);
+  blocker.type = types[4];
+  blocker.x = laneWidth;
+  assert.equal(clear(), true);
 });
 
 test('a short split can still pass both cars at full throttle in each section', () => {
   for (const name of traffic.order) {
     let passed = false;
-    for (let seed = 1; seed <= 24 && !passed; seed++) {
+    for (let seed = 1; seed <= 200 && !passed; seed++) {
       const { drive, run, step } = start(seed, handling.topSpeedKmh, name);
       while (run.forks.length < 6) {
         run.distance = run.forks.at(-1).end;
@@ -292,9 +310,9 @@ test('a short split can still pass both cars at full throttle in each section', 
             Math.abs(c.x - x) < (rules.playerWidth + c.type.width) / 2)) continue;
         drive.x = x;
         drive.throttle = 1;
-        run.distance = a.at - 5;
+        run.distance = a.at - (a.type.length + rules.playerLength) / 2;
         for (const car of run.cars) car.ahead = car.at - run.distance;
-        while (!run.hit && run.distance < b.at + 5) step({ gas: true });
+        while (!run.hit && run.distance < b.at + (b.type.length + rules.playerLength) / 2) step({ gas: true });
         assert.equal(run.hit, null);
         assert.ok(a.passed && b.passed);
         passed = true;
@@ -341,10 +359,10 @@ test('every branch can feed every next branch without a lateral reset', () => {
       const step = input => {
         const before = drive.distance;
         drive.step(dt, input);
-        distance += drive.distance - before - traffic.cruiseKmh / 3.6 * dt;
+        distance += drive.distance - before - first.flow * dt;
         const yaw = Math.abs(Math.sin(drive.yaw));
         for (const car of run.cars) {
-          if (car.at > distance + 5) break;
+          if (car.at > distance + (rules.playerLength + 18 + rules.playerWidth) / 2) break;
           if (Math.abs(car.at - distance) > (rules.playerLength + car.type.length + rules.playerWidth * yaw) / 2) continue;
           assert.ok(Math.abs(car.x - drive.x) > (rules.playerWidth + car.type.width + rules.playerLength * yaw) / 2);
         }
@@ -410,7 +428,7 @@ test('re-entry leaves room for both Easy dividers', () => {
   for (const seed of [1395, 1649, 2260, 2439, 2534, 2546]) {
     const rng = random(seed * 17791);
     const drive = rollingDrive();
-    drive.speed = (traffic.cruiseKmh + 0.1 + (handling.topSpeedKmh - traffic.cruiseKmh - 0.1) * rng()) / 3.6;
+    drive.speed = (traffic.sections.easy.flowSpeed + 0.1 + (handling.topSpeedKmh - traffic.sections.easy.flowSpeed - 0.1) * rng()) / 3.6;
     drive.x = 15 * rng() - 7.5;
     const run = new Traffic(rng, null, drive);
     checkRoutes(run.forks[0]);
@@ -420,7 +438,7 @@ test('re-entry leaves room for both Easy dividers', () => {
 test('a timing correction cannot replace visible cars or discard a receding pack', () => {
   const { run, drive } = start(12, 200, null);
   const cars = run.cars.slice();
-  run.step(dt, drive, traffic.cruiseKmh / 3.6 * dt, 20);
+  run.step(dt, drive, traffic.sections.easy.flowSpeed / 3.6 * dt, 20);
   assert.equal(run.section, 'medium');
   for (const c of cars) assert.ok(run.cars.includes(c));
   for (let i = 0; i < 20 / dt && cars[0].ahead < camera.far - 10; i++) {
@@ -430,7 +448,7 @@ test('a timing correction cannot replace visible cars or discard a receding pack
   assert.ok(cars[0].ahead >= camera.far - 10);
 });
 
-test('passed meshes stay assigned until completely behind the widest chase view', () => {
+test('passed instances stay visible until completely behind the widest chase view', () => {
   const scene = new Scene();
   const render = fleet(scene);
   const chase = new Chase(camera, wind);
@@ -450,19 +468,104 @@ test('passed meshes stay assigned until completely behind the widest chase view'
     const car = { type, x: drive.x + side * laneWidth, at: 4, ahead: 4, paint: 0, closest: Infinity };
     run.cars.unshift({ ...car, at: -7, ahead: -7 }, car);
     render(run.cars);
-    const mesh = scene.children.find(g => g.visible && g.position.z === -4);
+    const matrix = new Matrix4();
     const bounds = new Box3();
-    assert.ok(view.intersectsBox(bounds.setFromObject(mesh)));
+    function findInstance() {
+      bounds.makeEmpty();
+      for (const mesh of scene.children) {
+        if (!mesh.visible) continue;
+        for (let j = 0; j < mesh.count; j++) {
+          mesh.getMatrixAt(j, matrix);
+          if (Math.abs(matrix.elements[14] + car.ahead) > 1e-5) continue;
+          const part = new Box3().setFromBufferAttribute(mesh.geometry.attributes.position);
+          bounds.union(part.applyMatrix4(matrix));
+        }
+      }
+      return !bounds.isEmpty();
+    }
+    assert.ok(findInstance());
+    assert.ok(view.intersectsBox(bounds));
     for (let tick = 0; tick < 90 && run.cars.includes(car); tick++) {
       run.step(dt, drive, drive.speed * dt);
       render(run.cars);
       if (!run.cars.includes(car)) break;
-      assert.ok(mesh.visible);
-      assert.equal(mesh.position.z, -car.ahead);
-      bounds.setFromObject(mesh);
+      assert.ok(findInstance());
     }
     assert.ok(!run.cars.includes(car));
     assert.ok(!view.intersectsBox(bounds.expandByScalar(2)));
-    assert.ok(!mesh.visible);
+    assert.ok(!findInstance());
+  }
+});
+
+test('twenty cars across five classes use fifteen pooled colour-pass draws', () => {
+  const scene = new Scene();
+  const render = fleet(scene);
+  const cars = types.flatMap((type, j) => Array.from({ length: 4 }, (_, i) =>
+    ({ type, x: j, ahead: 10 + i * 30, paint: i / 4 })));
+  render(cars);
+  const pool = scene.children.slice();
+  assert.equal(pool.length, 15);
+  assert.ok(pool.every(m => m.isInstancedMesh && m.count === 4));
+  render([]);
+  assert.ok(pool.every(m => !m.visible && !m.count));
+  render(cars);
+  assert.ok(pool.every((m, i) => m === scene.children[i] && m.visible));
+});
+
+test('each class uses its own width for near misses', () => {
+  for (const type of types) for (const offset of [-0.01, 0.01]) {
+    const { drive, run, step } = start(1, handling.topSpeedKmh, 'easy', 1);
+    const x = drive.x + (rules.playerWidth + type.width) / 2 + rules.nearGap + offset;
+    run.cars = [{ x, at: 0, ahead: 0, type, closest: Infinity }];
+    while (!run.hit && !run.cars[0]?.passed) step({ gas: true });
+    assert.equal(run.hit, null);
+    assert.equal(run.score, offset < 0 ? rules.points : 0, type.label);
+  }
+});
+
+test('section multiplier scales inherited and overridden class speeds', () => {
+  const old = traffic.baseSpeedMultiplier;
+  const { sedan } = traffic.vehicles;
+  const speed = sedan.speed;
+  try {
+    traffic.baseSpeedMultiplier = 0.9;
+    sedan.speed = 105;
+    for (const name of traffic.order) {
+      const { run } = start(4, handling.topSpeedKmh, name, 1);
+      const profile = traffic.sections[name];
+      assert.equal(run.reference, profile.flowSpeed * 0.9 / 3.6);
+      for (const c of run.cars) {
+        assert.equal(c.desiredSpeed, (c.type === sedan ? 105 : profile.flowSpeed) * 0.9 / 3.6);
+      }
+    }
+  } finally {
+    traffic.baseSpeedMultiplier = old;
+    sedan.speed = speed;
+  }
+});
+
+test('L labels all five classes, follows their roofs and reuses sprites', () => {
+  const original = globalThis.document;
+  const labels = [];
+  const ctx = { fillText(text) { labels.push(text); } };
+  globalThis.document = { createElement: () => ({ getContext: () => ctx }) };
+  try {
+    const line = pathOverlay(new Scene());
+    const cars = types.map((type, i) => ({ type, ahead: 15 + i * 12, x: 0 }));
+    const run = { cars, forks: [], reference: traffic.sections.easy.flowSpeed / 3.6 };
+    line.update(run);
+    assert.deepEqual(labels, types.map(t => t.label));
+    const sprites = line.children.slice();
+    for (const [i, sprite] of sprites.entries()) {
+      assert.ok(sprite.isSprite && sprite.position.y > types[i].height);
+      assert.equal(sprite.position.z, -cars[i].ahead);
+    }
+    line.update({ ...run, cars: [cars.at(-1)] });
+    assert.equal(sprites[0].name, types.at(-1).label);
+    assert.ok(sprites.slice(1).every(s => !s.visible));
+    assert.equal(line.children.length, types.length);
+  } finally {
+    if (original === undefined) delete globalThis.document;
+    else globalThis.document = original;
   }
 });

@@ -1,202 +1,263 @@
-import { traffic, handling, rules } from './config.js';
-import { laneCenters, laneWidth, lateralLimit } from './highway.js';
+import { camera, cockpit, flowKmh, traffic, rules } from './config.js';
+import { laneCenters, laneWidth } from './highway.js';
+import { sampleHz } from './path.js';
+import { between } from './sections.js';
 
-// Leave the final metres of each path for the next pass. Cars placed
-// across a join must also clear every outgoing route.
-export const joinBuffer = 11;
+export const types = Object.values(traffic.vehicles);
+export const joinBuffer = traffic.joinBuffer;
 
-export const types = [
-  { width: 1.80, length: 4.52, height: 1.45, roofEnd: 0.72 },
-  { width: 1.76, length: 4.14, height: 1.48, roofEnd: 1.24 },
-];
-
-// Sweep the entire turning body past both bumpers. The extra longitudinal
-// margin covers yaw and the space between consecutive path samples.
-function bounds(points, at, margin) {
-  const reach = 5;
-  let lo = Infinity, hi = -Infinity;
-  for (const p of points) {
-    if (p.at < at - reach) continue;
-    if (p.at > at + reach) break;
-    lo = Math.min(lo, p.x - p.w - margin - 0.9);
-    hi = Math.max(hi, p.x + p.w + margin + 0.9);
-  }
-  return [lo, hi];
+export function headway(random, profile, boundary) {
+  if (boundary) return between(profile.between, random);
+  const sigma = traffic.headwaySigma;
+  const normal = Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+  return profile.headway * Math.exp(sigma * normal - sigma * sigma / 2);
 }
 
-function crowded(cars, at, x, type) {
-  const near = [];
-  for (const c of cars) {
-    const dz = Math.abs(c.at - at);
-    if (dz < 0.6) return true;
-    // No three silhouettes may overlap at the same longitudinal position.
-    if (dz < 4.6) {
-      if (near.some(z => Math.abs(c.at - z) < 4.6)) return true;
-      near.push(c.at);
-    }
-    if (dz < (type.length + c.type.length) / 2 + 0.45 &&
-        Math.abs(c.x - x) < (type.width + c.type.width) / 2 + 0.22) return true;
+function nextType(random, profile, lane, quotas) {
+  const { sedan, suv, box, container, bus } = traffic.vehicles;
+  const right = lane >= laneCenters.length - 2;
+  const share = right ? traffic.truckRightShare : 1 - traffic.truckRightShare;
+  const lanes = right ? 2 : laneCenters.length - 2;
+  // Carry fractional vehicles across draws. A long vehicle that fails
+  // a clearance check keeps its place in the queue for the next opening.
+  const buses = profile.heavyShare * traffic.busShare;
+  const rate = buses + (profile.heavyShare - buses) * share * laneCenters.length / lanes;
+  quotas[lane] += rate;
+  if (quotas[lane] >= 1) {
+    quotas[lane]--;
+    if (random() < buses / rate) return bus;
+    return random() < traffic.containerShare ? container : box;
   }
-  return false;
+  return random() < traffic.suvShare ? suv : sedan;
 }
 
-// Each line can be closed from either adjacent lane. At the steering
-// limits only the outside lane can reach the player.
-const dividers = laneCenters.slice(1).map((x, i) => ({
-  x: x - laneWidth / 2, lanes: [i, i + 1],
-}));
-const lines = [...dividers, { x: -lateralLimit, lanes: [0] },
-  { x: lateralLimit, lanes: [laneCenters.length - 1] }];
-const widest = Math.max(...types.map(t => t.width));
-const reach = (rules.playerLength + Math.min(...types.map(t => t.length))) / 2 - 2 * rules.endInset;
-
-function clear(spans, x) {
-  return spans.every(([a, b]) => x <= a || x >= b);
+// Each route sample comes from three 120 Hz Drive steps, including steering
+// lag, speed fade, edge easing and yaw. Find the first possible bumper contact.
+function contact(points, at) {
+  let lo = 0, hi = points.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (points[mid].at < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
 }
 
-// Work backwards from the deadline, preferring a less occupied lane when
-// both sides fit. Try the ends of the offset range for tight clearances.
-function blocker(random, grid, line, after, deadline, type, maxOffset, load, local) {
-  let best;
-  const overlap = (rules.playerWidth + type.width) / 2 - 2 * rules.sideInset;
-  for (let j = grid.length - 1; j >= 0; j--) {
-    const { at, spans } = grid[j];
-    if (at > deadline) continue;
-    if (at <= after || (best && at < best.at - 4)) break;
-    for (const lane of line.lanes) {
-      const dx = line.x - laneCenters[lane];
-      const min = Math.abs(dx) - overlap + 0.06;
-      if (min > maxOffset) continue;
-      for (const shift of [min + random() * (maxOffset - min), min, maxOffset]) {
-        const x = laneCenters[lane] + Math.sign(dx) * shift;
-        if (!clear(spans, x) || crowded(local, at, x, type)) continue;
-        const score = at - load[lane] * 1.5 + random() * 3;
-        if (!best || score > best.score) best = { at, x, lane, score };
-        break;
-      }
-    }
-  }
-  return best;
+// Intersect a sight ray to the rear face with the full depth of the
+// intervening box. Both the near and far edges can hide a turning player.
+function blocked(x, y, distance, target, other, near) {
+  const far = Math.min(distance, near + other.type.length);
+  near = Math.max(0, near);
+  if (near >= far) return false;
+  const dx = target.x - x, dy = target.type.height - y;
+  const half = other.type.width / 2;
+  let a = near / distance, b = far / distance;
+  if (dx) {
+    const l = (other.x - half - x) / dx, r = (other.x + half - x) / dx;
+    a = Math.max(a, Math.min(l, r));
+    b = Math.min(b, Math.max(l, r));
+  } else if (Math.abs(other.x - x) > half) return false;
+  return a <= b && y + dy * (dy < 0 ? b : a) <= other.type.height;
 }
 
-export function scatter(random, previous, fork, start) {
-  const { profile, paths } = fork;
-  const end = fork.end - joinBuffer;
-  const local = previous?.cars.filter(c => c.at > start - 6) ?? [];
-  const count = Math.round((end - start) * profile.density / 100);
-  const cars = [];
-  // Keep a short, decaying history so one long clump does not push
-  // traffic into the same lane at the next few choices.
-  const load = laneCenters.map((_, i) => (previous?.load[i] ?? 0) * 0.7);
-
-  // Keep the mirrors in the lane even if the configured spread is raised.
-  const maxOffset = Math.min(traffic.laneOffset, (laneWidth - widest) / 2 - 0.1);
-  const position = lane => laneCenters[lane] + (2 * random() - 1) * maxOffset;
-
-  function spansAt(at) {
-    const spans = paths.map(p => bounds(p.points, at, profile.margin));
-    spans.push(bounds(fork.fast.points, at, traffic.fullThrottleMargin));
-    if (previous && at < fork.start + 6) {
-      spans.push(bounds(previous.fast.points, at, traffic.fullThrottleMargin));
-      for (const p of previous.paths) spans.push(bounds(p.points, at, previous.profile.margin));
-    }
-    return spans;
+// Require an unobstructed roof-centre ray at the warning deadline. This
+// also rejects a brief earlier glimpse followed by another occlusion.
+export function visible(p, target, at, cars, seconds, flow, offset) {
+  const rear = at - target.type.length / 2;
+  for (const other of cars) {
+    const z = other.at - offset + (other.speed - flow) * seconds - other.type.length / 2;
+    if (z >= rear || z + other.type.length < p.at - camera.distance) continue;
+    if (blocked(p.chaseX ?? p.x, camera.height, rear - p.at + camera.distance, target, other,
+      z - p.at + camera.distance)) return false;
+    if (blocked(p.x + cockpit.eyeRight, cockpit.eyeUp, rear - p.at - cockpit.eyeForward,
+      target, other, z - p.at - cockpit.eyeForward)) return false;
   }
-
-  function add({ at, x, lane }, type, divider) {
-    const car = { type, at, x, lane, divider, closest: Infinity, passed: false, paint: random() };
-    local.push(car);
-    cars.push(car);
-    load[lane]++;
-  }
-
-  // Cache the swept bounds once for all three placement passes.
-  const grid = [];
-  for (let at = start + random() * 0.5; at < end; at += 0.5) {
-    grid.push({ at, spans: spansAt(at) });
-  }
-
-  // The whole player car must fit between collision intervals. Use the
-  // shortest NPC for a conservative bound, and carry the last obstruction
-  // forward across joins, even when a section changes.
-  const closing = (handling.topSpeedKmh - traffic.cruiseKmh) / 3.6;
-  const last = previous?.lastBlock.slice() ?? lines.map(() => start - reach);
-  for (const [i, line] of lines.entries()) {
-    const edge = line.lanes.length === 1;
-    const seconds = edge ? traffic.maxEdgeSeconds : traffic.maxSplitSeconds;
-    const stride = seconds * closing + 2 * reach;
-    // Allow room for the next fork's first car. When merging next to a
-    // rail we also need time to steer back out of the outside lane.
-    const nearRail = edge && Math.abs(paths[0].drive.x - line.x) < 3;
-    const reserve = nearRail ? 1.75 * closing : joinBuffer + 3;
-    while (last[i] + stride < end + reserve) {
-      const type = types[Math.floor(random() * types.length)];
-      const site = blocker(random, grid, line, last[i] + reach, last[i] + stride,
-        type, maxOffset, load, local);
-      if (!site) return false;
-      add(site, type, false);
-      last[i] = site.at;
-    }
-  }
-  fork.lastBlock = last;
-
-  // Reuse a blocker when it already separates two planned routes.
-  for (let i = 1; i < paths.length; i++) {
-    const existing = cars.find(({ at, x }) => {
-      if (at < fork.start) return false;
-      const spans = spansAt(at);
-      return x >= spans[i - 1][1] && x <= spans[i][0];
-    });
-    if (existing) {
-      existing.divider = true;
-      continue;
-    }
-    const type = types[Math.floor(random() * types.length)];
-    let best;
-    for (const { at, spans } of grid) {
-      if (at < fork.start) continue;
-      const lo = spans[i - 1][1], hi = spans[i][0];
-      if (hi < lo || !Number.isFinite(hi - lo)) continue;
-      for (let lane = 0; lane < laneCenters.length; lane++) {
-        const x = position(lane);
-        if (x < lo || x > hi) continue;
-        const score = random() + Math.min(hi - lo, 2) * 0.12;
-        if ((!best || score > best.score) && clear(spans, x) && !crowded(local, at, x, type)) {
-          best = { at, x, lane, score };
-        }
-      }
-    }
-    if (!best) return false;
-    add(best, type, true);
-  }
-
-  // Fill the remaining budget with ordinary in-lane traffic.
-  const sites = [];
-  for (let lane = 0; lane < laneCenters.length; lane++) {
-    for (const { at, spans } of grid) {
-      const x = position(lane);
-      if (clear(spans, x)) {
-        sites.push({ at, x, lane, priority: random() });
-      }
-    }
-  }
-  while (cars.length < count) {
-    const type = types[Math.floor(random() * types.length)];
-    let best, score = Infinity;
-    for (const c of sites) {
-      const next = load[c.lane] + c.priority * traffic.chaos;
-      if (next < score && !crowded(local, c.at, c.x, type)) {
-        best = c;
-        score = next;
-      }
-    }
-    if (!best) break;
-    add(best, type, false);
-  }
-  const outer = load[0] + load[3], inner = load[1] + load[2];
-  const imbalance = Math.max(...load) - Math.min(...load);
-  fork.cost = Math.abs(count - cars.length) * 3 + imbalance + Math.abs(outer + 2 - inner);
-  fork.load = load;
-  fork.cars = cars;
   return true;
+}
+
+function warning(fork, previous, route, index, car, local) {
+  const fast = route === fork.fast;
+  const eta = fast ? fork.fastEta : fork.eta;
+  const j = index - Math.ceil((traffic.revealSeconds + traffic.revealReserve) * sampleHz) - 1;
+  const seconds = eta + (j + 1) / sampleHz;
+  const at = car.at - fork.offset + (car.speed - fork.flow) * seconds;
+  if (j >= 0) return visible(route.points[j], car, at, local, seconds, fork.flow, fork.offset);
+  if (!previous) return false;
+  // A short approach can put the deadline in the previous fork. Check
+  // every way into this join, in the incoming flow's moving coordinates.
+  const incoming = fast ? [previous.fast] : previous.paths;
+  const shift = fork.offset - previous.offset + (fork.flow - previous.flow) * seconds;
+  return incoming.every(path => {
+    const p = path.points.at(j);
+    return p && visible(p, car, at + shift, local, seconds, previous.flow, previous.offset);
+  });
+}
+
+function offsets(fork, previous, at, type, speed, lane) {
+  const center = laneCenters[lane];
+  const limit = Math.min(traffic.laneOffset, (laneWidth - type.width) / 2 - traffic.mirrorSpace);
+  let left = center - limit, right = center + limit;
+  const reach = (rules.playerLength + type.length) / 2 + traffic.sweepMargin;
+  const checks = [];
+  for (const path of [...fork.paths, fork.fast]) {
+    const fast = path === fork.fast;
+    const eta = fast ? fork.fastEta : fork.eta;
+    const margin = fast ? traffic.fullThrottleMargin : fork.profile.margin;
+    const delta = speed - fork.flow;
+    const first = at + delta * eta;
+    const last = first + delta * path.points.length / sampleHz;
+    const index = contact(path.points, Math.min(first, last) - reach);
+    if (index === path.points.length || Math.max(first, last) + reach > path.at) return;
+    let low = Infinity, high = -Infinity;
+    for (let i = index; i < path.points.length; i++) {
+      const p = path.points[i];
+      if (p.at > Math.max(first, last) + reach) break;
+      const width = p.w + margin + type.width / 2;
+      low = Math.min(low, p.x - width);
+      high = Math.max(high, p.x + width);
+    }
+    if (center < (low + high) / 2) right = Math.min(right, low);
+    else left = Math.max(left, high);
+    if (left > right) return;
+    checks.push({ path, index, low, high });
+  }
+  // Across a same-flow join the reserved tail is available to the next
+  // draw. Protect the outgoing AND incoming branch sweeps at the seam.
+  // A sampled path can overshoot the nominal junction by nearly a
+  // full step. Use its actual last point when checking bumper contact.
+  if (previous && at - reach <= Math.max(previous.fast.at, ...previous.paths.map(p => p.at))) {
+    if (previous.flow !== fork.flow || speed !== fork.flow) return;
+    for (const path of [...previous.paths, previous.fast]) {
+      const margin = path === previous.fast ? traffic.fullThrottleMargin : previous.profile.margin;
+      const index = contact(path.points, at - reach);
+      for (let i = index; i < path.points.length; i++) {
+        const p = path.points[i];
+        if (p.at > at + reach) break;
+        const width = p.w + margin + type.width / 2;
+        if (center < p.x) right = Math.min(right, p.x - width);
+        else left = Math.max(left, p.x + width);
+        if (left > right) return;
+      }
+      if (index < path.points.length) {
+        const check = checks[path === previous.fast ? fork.paths.length : previous.paths.indexOf(path)];
+        if (check) check.index = Math.min(check.index, index - path.points.length);
+      }
+    }
+  }
+  return { left, right, checks };
+}
+
+function staggered(cars, at) {
+  let near = 0;
+  for (const car of cars) {
+    const dz = Math.abs(car.at - at);
+    if (dz < traffic.rowOffset || (dz < traffic.rowSpan && ++near > 1)) return false;
+  }
+  return true;
+}
+
+export function scatter(random, previous, fork, start, existing, stats) {
+  const { flow, offset, profile, paths, quotas } = fork;
+  const end = fork.end - joinBuffer;
+  const cars = [], local = existing.slice();
+  const separated = new Set(), deadlines = new Map();
+  const [min, max] = traffic.platoonSize;
+  const platoon = () => min + Math.floor(random() * (max - min + 1));
+
+  // The type and next headway survive a join, even when the next member
+  // of a platoon lies several forks away. Never mutate a previous plan.
+  function schedule(lane, last, remaining, pending) {
+    const type = pending?.type ?? nextType(random, profile, lane, quotas);
+    const speed = flowKmh(profile, type) / 3.6;
+    const boundary = !last || (pending?.boundary ?? !remaining);
+    const size = pending?.size ?? (remaining || platoon());
+    const seconds = pending?.seconds ?? headway(random, profile, boundary);
+    const cushion = last ? Math.max(0, last.speed - speed) * Math.max(fork.eta, fork.fastEta) : 0;
+    const base = last ? last.at - offset + (type.length + last.type.length) / 2 + cushion : start;
+    const floor = Math.max(profile.minGap, last?.floor ?? 0);
+    const at = last ? base + Math.max(floor, seconds * flow) : start + random() * profile.headway * flow;
+    return { lane, type, speed, boundary, size, seconds, base, floor, at, initial: !last };
+  }
+
+  const lanes = laneCenters.map((_, lane) => {
+    const pending = previous?.profile.name === profile.name ? previous.lanes[lane] : null;
+    const last = existing.findLast(c => c.lane === lane);
+    return schedule(lane, last, 0, pending);
+  });
+
+  function attempt(slot) {
+    const { lane, at, type, speed, boundary, floor, seconds } = slot;
+    if (at < start || !staggered(local, at + offset)) return;
+    const site = offsets(fork, previous, at, type, speed, lane);
+    if (!site) return;
+    const { left, right, checks } = site;
+    const x = between([left, right], random);
+    const car = { type, at: at + offset, x, lane, speed, desiredSpeed: speed, floor: profile.minGap,
+      gap: Math.max(floor, seconds * flow), boundary, omitted: slot.omitted,
+      closest: Infinity, passed: false, paint: random() };
+    stats.checked++;
+    if (!checks.every(({ path, index }) => warning(fork, previous, path, index, car, local))) {
+      stats.rejected++;
+      return;
+    }
+    // A redraw may precede another lane's accepted site. Protect its
+    // warning too, including the rear overhang of a long trailer.
+    for (const [other, prior] of deadlines) {
+      if (other.at - other.type.length / 2 <= car.at - type.length / 2 && speed === other.speed) continue;
+      if (!prior.every(({ path, index }) => warning(fork, previous, path, index, other, [car]))) {
+        stats.rejected++;
+        return;
+      }
+    }
+    deadlines.set(car, checks);
+    for (let i = 1; i < paths.length; i++) {
+      if (at >= fork.start && x >= checks[i - 1].high && x <= checks[i].low) {
+        separated.add(i);
+        car.divider = true;
+      }
+    }
+    return car;
+  }
+
+  const budget = Math.max(0, end - start) * profile.density / 100 + (previous?.balance ?? 0);
+  while (cars.length < Math.ceil(budget)) {
+    const slot = lanes.reduce((a, b) => a.at < b.at ? a : b);
+    if (slot.at > end) break;
+    const car = attempt(slot);
+    if (car) {
+      cars.push(car);
+      local.push(car);
+      lanes[slot.lane] = schedule(slot.lane, car, slot.size - 1);
+    } else if (slot.initial) {
+      slot.at += traffic.siteStep;
+    } else if (slot.scan) {
+      // Search the remaining rest window before dropping an unsafe site.
+      // Beyond it, restart at the first safe point, without adding another
+      // whole rest interval to the hole left by the removed vehicle.
+      slot.at += traffic.siteStep;
+      slot.seconds = Math.min(profile.between[1], (slot.at - slot.base) / flow);
+      slot.omitted = slot.at > slot.base + profile.between[1] * flow;
+    } else {
+      slot.tries = (slot.tries ?? 0) + 1;
+      if (slot.tries >= traffic.gapAttempts) {
+        if (slot.boundary) {
+          slot.scan = true;
+          slot.seconds = profile.between[0];
+          slot.at = Math.max(start, slot.base + Math.max(slot.floor, slot.seconds * flow));
+          slot.omitted = slot.at > slot.base + profile.between[1] * flow;
+          continue;
+        }
+        slot.boundary = true;
+        slot.size = platoon();
+        slot.tries = 0;
+      }
+      slot.seconds = headway(random, profile, slot.boundary);
+      slot.at = slot.base + Math.max(slot.floor, slot.seconds * flow);
+    }
+  }
+  fork.lanes = lanes;
+  fork.cars = cars.sort((a, b) => a.at - b.at);
+  fork.balance = Math.max(-1, Math.min(1, budget - cars.length));
+  const missing = paths.length - 1 - separated.size;
+  fork.cost = cars.filter(c => c.omitted).length + missing * laneCenters.length + Math.abs(budget - cars.length);
 }

@@ -26,10 +26,11 @@ function race(seed, section, x) {
   return { seconds: ticks / hz, survived: !run.hit, score: run.score };
 }
 
-const approach = approachMetres(handling.topSpeedKmh);
-console.log(`${seeds} seeds, ${handling.topSpeedKmh} km/h, ${limit}s cap, including ${approach.toFixed(1)}m approach`);
+console.log(`${seeds} seeds, ${handling.topSpeedKmh} km/h, ${limit}s cap, including the approach`);
 console.log('section x(m) min(s) median(s) max(s) survivors meanScore');
 for (const section of traffic.order) {
+  const approach = approachMetres(handling.topSpeedKmh, traffic.sections[section]);
+  console.log(section, 'approach', approach.toFixed(1), 'm');
   for (const x of lines) {
     const runs = Array.from({ length: seeds }, (_, i) => race(i + 1, section, x));
     const times = runs.map(r => r.seconds).sort((a, b) => a - b);

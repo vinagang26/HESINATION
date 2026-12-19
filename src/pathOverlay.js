@@ -1,7 +1,47 @@
 import {
-  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial,
+  CanvasTexture, Sprite, SpriteMaterial, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial,
 } from 'three';
 import { handling, traffic } from './config.js';
+
+function classLabels(parent) {
+  const materials = new Map(), pool = [];
+  function material(type) {
+    if (!materials.has(type)) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 96;
+      const ctx = canvas.getContext('2d');
+      ctx.font = '600 52px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'white';
+      ctx.shadowColor = 'black';
+      ctx.shadowBlur = 8;
+      ctx.fillText(type.label, 256, 68, 496);
+      materials.set(type, new SpriteMaterial({ map: new CanvasTexture(canvas),
+        depthWrite: false, fog: false, toneMapped: false }));
+    }
+    return materials.get(type);
+  }
+  return (cars, horizon) => {
+    let count = 0;
+    for (const { type, ahead, x } of cars) {
+      if (ahead < 0 || ahead > horizon) continue;
+      let label = pool[count++];
+      if (!label) {
+        label = new Sprite(material(type));
+        parent.add(label);
+        pool.push(label);
+      }
+      label.name = type.label;
+      label.material = material(type);
+      label.visible = true;
+      const scale = Math.max(traffic.labelHeight, ahead * traffic.labelScale);
+      label.scale.set(scale * 512 / 96, scale, 1);
+      label.position.set(x, type.height + traffic.labelHeight + scale / 2, -ahead);
+    }
+    for (; count < pool.length; count++) pool[count].visible = false;
+  };
+}
 
 // Each alternative is a separate strip. Never draw a connector from the
 // end of one alternative back through traffic to the start of another.
@@ -25,8 +65,11 @@ export function pathOverlay(scene) {
   geometry.setIndex(indices);
   geometry.setAttribute('position', position);
   geometry.setAttribute('color', color);
+  const labels = typeof document === 'undefined' ? null : classLabels(mesh);
   mesh.update = run => {
-    const horizon = (handling.topSpeedKmh - traffic.cruiseKmh) / 3.6 * 2.2;
+    const current = run.forks.find(f => f.end + f.offset > run.distance);
+    const horizon = (handling.topSpeedKmh / 3.6 - (current?.flow ?? run.reference)) * traffic.overlaySeconds;
+    labels?.(run.cars, horizon);
     let n = 0;
     geometry.clearGroups();
     for (const fork of run.forks) {
@@ -36,7 +79,7 @@ export function pathOverlay(scene) {
       for (const [i, path] of paths.entries()) {
         const first = n;
         for (const p of path.points) {
-          const ahead = p.at - run.distance;
+          const ahead = p.at + fork.offset - run.distance;
           if (ahead < 2.3) continue;
           if (ahead > horizon || n >= capacity * 2) break;
           const tint = p.input.brake ? brake : colors[i];

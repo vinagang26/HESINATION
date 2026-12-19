@@ -1,5 +1,5 @@
-import { camera, cockpit, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
-import { halfWidth } from './highway.js';
+import { flowKmh, camera, cockpit, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
+import { halfWidth, laneCenters } from './highway.js';
 import { fork, rollingDrive, sampleHz } from './path.js';
 import { between, Sections } from './sections.js';
 import { joinBuffer, scatter, types } from './scatter.js';
@@ -7,9 +7,10 @@ import { joinBuffer, scatter, types } from './scatter.js';
 const longest = Math.max(...types.map(t => t.length));
 const roadSpan = Math.hypot(2 * halfWidth, Math.max(...types.map(t => t.height)));
 
-export function approachMetres(kmh) {
-  const closing = kmh - traffic.cruiseKmh;
-  return traffic.firstMetres * Math.max(1, closing / (handling.referenceKmh - traffic.cruiseKmh));
+export function approachMetres(kmh, profile = traffic.sections.easy) {
+  const cruise = flowKmh(profile);
+  const closing = kmh - cruise;
+  return traffic.firstMetres * Math.max(1, closing / (handling.referenceKmh - cruise));
 }
 
 // Bound camera-space depth over the whole road, including pan, tilt and
@@ -61,17 +62,17 @@ export class Traffic {
   constructor(random = Math.random, forced = null, player = rollingDrive()) {
     this.random = random;
     this.clock = new Sections(random, forced);
-    this.distance = 0;
+    this.distance = this.time = 0;
     this.score = this.combo = this.remaining = this.popup = this.award = 0;
     this.hit = null;
     this.force(forced, player);
   }
 
   get section() {
-    if (this.clock.forced === 'mix') return this.forks.find(f => f.end > this.distance)?.profile.name ?? 'mix';
+    if (this.clock.forced === 'mix') return this.forks.find(f => f.end + f.offset > this.distance)?.profile.name ?? 'mix';
     return this.clock.at().name;
   }
-  get pattern() { return this.forks.find(f => f.end > this.distance)?.pattern; }
+  get pattern() { return this.forks.find(f => f.end + f.offset > this.distance)?.pattern; }
 
   // Manual test selection starts a fresh clear approach, preserving the
   // running clock, current car state, score and combo.
@@ -79,26 +80,26 @@ export class Traffic {
     this.clock.forced = name;
     this.cars = [];
     this.forks = [];
-    if (player.speed * 3.6 > traffic.cruiseKmh) this.fill(player);
+    this.visibility = { checked: 0, rejected: 0 };
+    this.reference = flowKmh(traffic.sections[name] ?? (name === 'mix' ? traffic.sections.easy : this.clock.at())) / 3.6;
+    if (player.speed > 0) this.fill(player);
   }
 
   fill(player) {
-    if (traffic.cruiseKmh >= handling.topSpeedKmh) return;
-    while (!this.forks.length || this.forks.at(-1).end < this.distance + traffic.viewDistance) {
+    while (!this.forks.length || this.tail() < this.distance + traffic.viewDistance) {
       const prev = this.forks.at(-1);
       const start = prev?.end ?? this.distance;
       const driver = prev?.paths[0].drive ?? player;
       const arrival = prev ? prev.arrival + prev.seconds : this.clock.time;
       const offset = Math.max(0, arrival - this.clock.time);
-      // When rejoining just above traffic speed, allow the player to
-      // accelerate through the clear run-in at roughly 20 km/h per second.
       const deficit = Math.max(0, startSpeedKmh - driver.speed * 3.6);
       const lead = prev ? 0 : traffic.approachSeconds + deficit / 20;
       const profile = this.clock.forced === 'mix'
         ? this.clock.shuffle(this.random, prev?.profile.name)
         : this.clock.at(offset + lead + 0.02);
-      // Divide the remaining real seconds between whole forks so no timer
-      // boundary can cut off a branch. Ease the density at the boundaries.
+      const flow = flowKmh(profile) / 3.6;
+      if (flow >= handling.topSpeedKmh / 3.6 || (!prev && player.speed <= flow)) return;
+      if (!prev) this.reference = flow;
       let duration = profile.forkSeconds * between(profile.timing, this.random);
       if (!this.clock.forced) {
         const left = profile.remaining + 0.02;
@@ -109,45 +110,92 @@ export class Traffic {
         profile.density = (profile.density + blend.density) / 2;
         profile.margin = (profile.margin + blend.margin) / 2;
       }
-      const from = prev ? start - joinBuffer : start + approachMetres(driver.speed * 3.6);
-      let plan;
-      // Compare feasible plans on a busy road. Shorter split limits can
-      // leave too little space for Easy's extra metre of side clearance.
-      let best = Infinity, choices = 0;
-      for (let i = 0; i < 100; i++) {
-        const candidate = fork(this.random, driver, start, profile, lead, duration, prev?.fast);
-        if (candidate && scatter(this.random, prev, candidate, from)) {
-          if (candidate.cost < best) {
-            best = candidate.cost;
-            plan = candidate;
-          }
-          if (++choices >= (profile.name === 'hard' ? 5 : 1) || best <= 0) break;
-        } else if (!plan && i % 8 === 7) {
-          // Vary the rhythm first. If short forks repeatedly fail, allow
-          // the longest turn in this section's timing range.
-          const timing = i >= 31 ? profile.timing[1] : between(profile.timing, this.random);
-          duration = profile.forkSeconds * timing;
-          if (traffic.maxSplitSeconds >= 1.5) continue;
-          if (i === 7) profile.margin = Math.min(profile.margin, traffic.sections.medium.margin);
-          if (i === 15) profile.margin = Math.min(profile.margin, traffic.sections.hard.margin);
+
+      // Intersect the incoming and outgoing moving frames at the guided
+      // driver's arrival. The faster driver sees the same cars earlier,
+      // so carry its exit position through that change of coordinates too.
+      const due = prev ? prev.due + prev.seconds : this.time;
+      const fastDue = prev ? prev.fastDue + prev.fast.points.length / sampleHz : this.time;
+      let eta = Math.max(0, due - this.time);
+      let fastEta = Math.max(0, fastDue - this.time);
+      // After the player has taken a branch, discard timing drift from
+      // the other simulation. Both clocks are possible on the initial fill.
+      const position = (path, due) => {
+        const active = this.forks.find(f => f[due] + path(f).points.length / sampleHz >= this.time);
+        if (!active) return Infinity;
+        const index = Math.round((this.time - active[due]) * sampleHz) - 1;
+        return active.offset + (index < 0 ? active.start : path(active).points[index].at);
+      };
+      if (prev) {
+        const guided = position(f => f.paths[0], 'due');
+        const flat = position(f => f.fast, 'fastDue');
+        if (this.time < this.forks[0].due || this.distance > guided + joinBuffer) eta = fastEta;
+        else if (this.distance < flat - joinBuffer) fastEta = eta;
+      }
+      const delta = prev ? prev.flow - flow : 0;
+      const shift = prev ? prev.offset + delta * eta : 0;
+      const fast = prev && { drive: prev.fast.drive, at: prev.fast.at + delta * (fastEta - eta) };
+      const from = prev ? (delta ? Math.max(start, fast.at) + joinBuffer : start - joinBuffer)
+        : start + approachMetres(driver.speed * 3.6, profile);
+      const quotas = prev?.profile.name === profile.name ? prev.quotas : laneCenters.map(() => this.random());
+      let plan, choices = 0;
+      for (let i = 0; i < traffic.planAttempts; i++) {
+        const candidate = fork(this.random, driver, start, profile, lead, duration, fast);
+        if (candidate) {
+          Object.assign(candidate, { quotas: quotas.slice(), flow, offset: shift, arrival, eta, fastEta, due, fastDue });
+          scatter(this.random, prev, candidate, from, this.cars, this.visibility);
+          if (!plan || candidate.cost < plan.cost) plan = candidate;
+          if (++choices >= traffic.planChoices) break;
+        } else if (!plan && (i + 1) % traffic.retryEvery === 0) {
+          // Coming out of a slow turn into faster traffic, the fast driver
+          // can already be past the nominal merge. Give the guided driver
+          // time to reach a junction that both simulations can steer to.
+          const batch = (i + 1) / traffic.retryEvery;
+          const timing = batch < traffic.planChoices ? between(profile.timing, this.random) : profile.timing[1];
+          duration = profile.forkSeconds * timing
+            + Math.max(0, batch - traffic.planChoices) * traffic.retryExtension;
         }
       }
-      if (!plan) throw new Error('Could not separate traffic routes in ' + profile.name);
-      plan.arrival = arrival;
+      if (!plan) throw new Error('Could not plan traffic routes in ' + profile.name);
       this.forks.push(plan);
       this.cars.push(...plan.cars);
+      this.cars.sort((a, b) => a.at - b.at);
+    }
+    for (const car of this.cars) car.ahead = car.at - this.distance;
+  }
+
+  tail() {
+    const last = this.forks.at(-1);
+    return last.end + last.offset;
+  }
+
+  // Advance leaders first, independently in every lane. A faster follower
+  // takes its leader's pace before consuming the reserved bumper interval.
+  moveCars(dt) {
+    const leaders = [];
+    for (let i = this.cars.length - 1; i >= 0; i--) {
+      const car = this.cars[i];
+      const leader = leaders[car.lane];
+      const speed = car.desiredSpeed ?? this.reference;
+      let next = car.at + (speed - this.reference) * dt;
+      if (leader && car.lane != null) {
+        const gap = Math.max(car.floor, leader.gap);
+        next = Math.min(next, leader.at - (car.type.length + leader.type.length) / 2 - gap);
+      }
+      car.speed = dt ? this.reference + (next - car.at) / dt : speed;
+      car.at = next;
+      leaders[car.lane] = car;
     }
     this.cars.sort((a, b) => a.at - b.at);
-    for (const car of this.cars) car.ahead = car.at - this.distance;
   }
 
   // Shift predicted arrivals for the next fill. Regenerating any existing
   // forks here could remove cars still visible in front of the driver.
   retime() {
-    const current = this.forks.find(f => f.end >= this.distance);
+    const current = this.forks.find(f => f.end + f.offset >= this.distance);
     if (!current || this.clock.forced) return;
     const samples = current.paths[0].points;
-    const i = samples.findIndex(p => p.at >= this.distance);
+    const i = samples.findIndex(p => p.at + current.offset >= this.distance);
     if (i < 0) return;
     const drift = this.clock.time - (current.arrival + i / sampleHz);
     if (Math.abs(drift) < traffic.retimeSeconds) return;
@@ -160,10 +208,13 @@ export class Traffic {
     this.remaining = Math.max(0, this.remaining - dt);
     if (!this.remaining) this.combo = 0;
     this.popup = Math.max(0, this.popup - dt);
-    const closing = advance - traffic.cruiseKmh / 3.6 * dt;
-    this.distance += closing;
+    this.time += dt;
+    this.distance += advance - this.reference * dt;
+    for (const f of this.forks) f.offset += (f.flow - this.reference) * dt;
+    this.moveCars(dt);
     for (const car of this.cars) {
       const before = car.ahead;
+      const closing = advance - car.speed * dt;
       const dz = car.ahead = car.at - this.distance;
       if (dz > rules.playerLength + longest) continue;
       const dx = car.x - drive.x;
@@ -196,13 +247,13 @@ export class Traffic {
     }
     const { behind, ahead } = recycleLimits(inside);
     while (this.cars.length && this.cars[0].ahead < -behind) this.cars.shift();
-    while (this.forks.length && this.forks[0].end < this.distance - behind) this.forks.shift();
+    while (this.forks.length && this.forks[0].end + this.forks[0].offset < this.distance - behind) this.forks.shift();
     if (this.clock.time >= (this.nextCheck ?? 0)) {
       this.retime();
       this.nextCheck = this.clock.time + 0.5;
     }
-    if (closing > 0 && (!this.forks.length ||
-        this.forks.at(-1).end < this.distance + traffic.viewDistance)) {
+    if (advance > (this.forks.at(-1)?.flow ?? this.reference) * dt &&
+        (!this.forks.length || this.tail() < this.distance + traffic.viewDistance)) {
       this.fill(drive);
     } else if (this.cars[0]?.ahead > ahead) {
       this.cars = [];

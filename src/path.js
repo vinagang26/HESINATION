@@ -1,5 +1,5 @@
 import { Drive } from './drive.js';
-import { handling, startSpeedKmh, traffic, rules } from './config.js';
+import { camera, flowKmh, handling, startSpeedKmh, traffic, rules } from './config.js';
 import { lateralLimit, laneCenters, laneWidth, startLane } from './highway.js';
 
 export const sampleHz = 40;
@@ -17,9 +17,11 @@ export function rollingDrive() {
 // Simulate every branch independently with continuous key holds. Only
 // position targets are shared. No snapping to waypoints or resets mid-turn.
 class Route {
-  constructor(player, at) {
+  constructor(player, at, profile) {
+    this.flow = flowKmh(profile) / 3.6;
     this.drive = Object.assign(new Drive(handling, lateralLimit), player);
     this.at = at;
+    this.chaseX = player.x;
     this.points = [];
     this.brakeTo = 0;
     this.brakes = [];
@@ -37,10 +39,13 @@ class Route {
       if (dir * (target - d.x) < 0.85) dir = 0;
       const input = { gas: true, left: dir < 0, right: dir > 0, brake: this.brakeTo > 0 };
       const before = d.distance;
-      for (let j = 0; j < 3; j++) d.step(1 / 120, input);
-      this.at += d.distance - before - traffic.cruiseKmh / 3.6 / sampleHz;
+      for (let j = 0; j < 3; j++) {
+        d.step(1 / 120, input);
+        this.chaseX = d.x + (this.chaseX - d.x) * Math.exp(-1 / (120 * camera.followTime));
+      }
+      this.at += d.distance - before - this.flow / sampleHz;
       const w = rules.playerWidth / 2 + rules.playerLength / 2 * Math.abs(Math.sin(d.yaw));
-      this.points.push({ at: this.at, x: d.x, w, input, target });
+      this.points.push({ at: this.at, x: d.x, chaseX: this.chaseX, w, input, target });
     }
   }
 }
@@ -49,7 +54,7 @@ class Route {
 // one continuous steering line for that case as well. Carry its actual exit
 // state and distance across forks, even when it outruns the guided routes.
 function fullThrottle(random, player, previous, plan, entry, merge, lead) {
-  const path = new Route(previous?.drive ?? player, previous?.at ?? plan.start);
+  const path = new Route(previous?.drive ?? player, previous?.at ?? plan.start, plan.profile);
   const until = plan.seconds + 1;
   if (plan.profile.routes === 3) {
     // Follow the middle crossing by distance, even after a faster approach.
@@ -58,7 +63,7 @@ function fullThrottle(random, player, previous, plan, entry, merge, lead) {
   } else {
     path.hold(entry, lead);
     const x = path.drive.x;
-    const closing = (handling.topSpeedKmh - traffic.cruiseKmh) / 3.6;
+    const closing = (handling.topSpeedKmh - flowKmh(plan.profile)) / 3.6;
     const slack = (plan.end - path.at) / closing - travel(x, merge);
     // Limit the wait at the rail so the next edge blocker still fits.
     const wait = Math.abs(x) > laneWidth ? Math.min(slack, 0.6) : slack;
@@ -102,10 +107,10 @@ export function fork(random, player, start, profile, lead, duration, previousFas
   const outsideStart = !lead && Math.abs(player.x) > laneWidth;
   const merge = stairs ? -entry : outsideStart ? entry
     : random() < 0.7 ? -entry : sign(entry) * (edge - 0.4);
-  const speed = traffic.cruiseKmh + profile.approachKmh + random() * traffic.speedVariationKmh;
+  const speed = flowKmh(profile) + profile.approachKmh + random() * traffic.speedVariationKmh;
   const paths = [];
   for (const target of targets) {
-    const path = new Route(player, start);
+    const path = new Route(player, start, profile);
     path.hold(entry, lead);
     path.speed = speed;
     if (profile.brakeEvery) {
@@ -124,9 +129,7 @@ export function fork(random, player, start, profile, lead, duration, previousFas
         path.hold(entry, leave);
       } else if (sign(target) === sign(entry)) {
         path.hold(entry, leave - 0.4 - random() * 0.6);
-        // Tighter limits need the centre line clear sooner at the join.
-        const settle = Math.max(0, 1.5 - traffic.maxSplitSeconds);
-        path.hold(target, lead + duration - travel(target, merge) - settle);
+        path.hold(target, lead + duration - travel(target, merge));
       } else {
         path.hold(target, leave + 0.4 + random() * 0.6);
       }

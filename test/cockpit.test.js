@@ -324,7 +324,7 @@ test('cockpit retirement keeps visible NPCs at both road edges and clears them o
         const mesh = scene.children.find(group => group.visible);
         const visible = view.intersectsBox(new Box3().setFromObject(mesh));
         assert.equal(visible, ahead === -5 || ahead === 700);
-        run.step(dt, drive, traffic.cruiseKmh / 3.6 * dt, dt, true);
+        run.step(dt, drive, traffic.sections.easy.flowSpeed / 3.6 * dt, dt, true);
         render(run.cars);
         assert.equal(mesh.visible, visible);
       }

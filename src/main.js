@@ -39,7 +39,10 @@ async function start() {
       Object.assign(wind, next.wind);
       Object.assign(sound, next.sound);
       Object.assign(rules, next.rules);
-      Object.assign(traffic, next.traffic);
+      // Fleet buffers use class identity as the key. Rebuild only if a
+      // model definition changes, preserving the pool on other live edits.
+      if (JSON.stringify(traffic.vehicles) !== JSON.stringify(next.traffic.vehicles)) return location.reload();
+      Object.assign(traffic, next.traffic, { vehicles: traffic.vehicles });
       Object.assign(lights, next.lights);
       configureCluster(next.cluster);
       streaks.configure();

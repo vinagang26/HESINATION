@@ -46,44 +46,45 @@ The overlays and manual selection persist across restarts.
 
 ### Traffic sections
 
-| Key | Section | Time | Cars per 100 m | Standard routes | Side clearance | Target rhythm |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1 | Easy | 10–15 s | 4.7 | 3 | 1 m | Full throttle |
-| 2 | Medium | 20–30 s | 7.9 | 2 | 0.6 m | Brake about every 5 s |
-| 3 | Hard | 8–12 s | 12.6 | 2 | 0.4 m | Brake about every 2 s |
+| Key | Section | Time | NPC km/h | Target per 100 m | Headway | Between groups | Minimum gap | Trucks and buses |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Easy | 10–15 s | 140 | 2.1 | 2.2 s | 3.5–8 s | 30 m | 5% |
+| 2 | Medium | 20–30 s | 110 | 3.9 | 1.6 s | 2.5–5 s | 20 m | 8% |
+| 3 | Hard | 8–12 s | 100 | 4.7 | 1.4 s | 2–3.5 s | 12 m | 12% |
 
 The default cycle runs Easy → Medium → Hard → Easy. The timer counts active
-play time even below the 140 km/h flow. Hard starts are 30–60 seconds apart.
-Density and clearance blend around boundaries. When arrival times change,
-existing cars keep their positions relative to one another. The planner
-uses the new timing when adding more forks.
+play time even below the flow speed. Hard starts are 30–60 seconds apart.
+Density and clearance blend around boundaries. Each stretch moves at its own
+speed. A faster follower matches the vehicle ahead before it can consume
+the reserved bumper gap.
 
 **1**, **2** and **3** lock a section for practice. **4** selects Mix. Each
 new stretch picks a different difficulty at the next junction, keeping Medium
 between Easy and Hard on the way up. **0** returns to the live automatic
-schedule. The debug key guide highlights the active mode. Switching modes clears traffic and gives you a fresh
-approach without resetting speed or score. At 325 km/h the approach grows
-to 86.8 m. Below traffic speed the next pack arrives when you start gaining again.
+schedule. Changing modes gives you a clear approach without resetting speed
+or score. **L** shows the routes and vehicle classes in chase view.
 
-NPCs vary by up to 50 cm from their lane centre. Short splits are possible.
-After the clear approach, an offset car closes each divider within 1.5 s
-at top speed, including across forks. The outside edges have a separate
-5.6 s limit. These are clear intervals between collision zones, measured
-at 325 km/h against traffic moving at 140 km/h.
+Each lane draws groups of one to five vehicles. Within a group, the table
+gives the arithmetic mean of a log-normal draw. The planner multiplies the
+time by the section speed in m/s, applies the floor, then adds both half
+lengths to get the centre spacing. The group continues across junctions.
+If a car would block a route or hide a hazard, the generator tries other
+gaps and positions. Removing an unsafe placement can leave a longer opening
+than the sampled interval. A route separator is preferred when space permits.
+The old divider and edge deadlines no longer force extra traffic into gaps.
 
-After the approach you pass roughly 2.4, 1.85 and 2.5 cars per second
-on the standard Easy, Medium and Hard routes respectively. Mix uses
-the same settings for each stretch. The blue line follows the middle
-crossing in Easy. Medium and Hard have an extra full-throttle line with
-a 20 cm planning margin. Expect to encounter more cars per second on it.
+The planner runs the driving simulation for each line. Easy has three guided
+lines with 1 m side clearance. Medium and Hard have two with 0.6 m and 0.4 m
+respectively, and braking cues roughly every five and two seconds. The blue
+full-throttle line follows the middle crossing in Easy and has a 20 cm
+planning margin elsewhere. The lines rejoin near lane centres.
 
-The planner simulates steering and braking separately for each route. A car
-must separate neighbouring standard routes. Each route has its own steering targets
-and timing. The routes rejoin near lane centres. Traffic counts are targets. Cars
-that close a divider can also separate routes and take priority over the
-density target.
-The lines show planned options from that approach. They cannot correct a
-missed turn. Braking frequency is a target, and cutting close may save a lift.
+Visibility uses rays to the centre of the rear roofline against 3D vehicle
+boxes. It checks both the lagging chase camera and offset cockpit eye on
+the planned lines at least 0.8 seconds before possible bumper contact.
+The surviving steering inputs already include lateral acceleration, turn-in,
+speed fade and yaw. This checks the planned approaches, without assuming the
+player can recover from any missed turn. Collision itself remains 2D.
 
 Edit **src/config.js** while the dev server is running. Handling and camera
 adjustments apply live. Reload to regenerate all traffic with new settings.
@@ -100,19 +101,17 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
   while driving to compare frame times.
 - `handling.oversteer` sets the speed and steering thresholds, slide and recovery.
 - `laneCount` sets the highway width. The driving line is tuned for four lanes.
-- `traffic.cruiseKmh` sets the shared NPC speed. Keep it below the rolling start speed.
-- `traffic.sections` contains each duration range, density, margin, route
-  count, timing range and brake interval. `approachKmh`
-  is the planned speed above traffic after braking.
+- `traffic.baseSpeedMultiplier` scales the section `flowSpeed` in km/h.
+  Each entry in `traffic.vehicles` supplies body dimensions and an optional
+  `speed` override in km/h. A null value inherits the current section speed.
+- `traffic.sections` holds the headway mean, between-group interval, minimum
+  gap, heavy share and density. The `approachKmh` setting is the planned
+  speed above traffic after braking.
+- `traffic.headwaySigma` adjusts the spread of the log-normal draws.
 - `traffic.hardInterval` controls the range between Hard starts.
   `traffic.transitionSeconds` controls blending around boundaries.
-- `traffic.laneOffset` sets the maximum lateral offset in metres. Keep it
-  at least 0.30 m so both car types can block a divider.
-- `traffic.maxSplitSeconds` sets the maximum clear time on a divider.
-  Shortening it from 1.5 toward 1.0 can require more cars and tighter
-  route clearances. The planner can use Medium or Hard margins on retries.
-- `traffic.maxEdgeSeconds` sets the equivalent limit at each steering stop.
-- `traffic.chaos` varies placement within the space left by the routes.
+- `traffic.laneOffset` limits the shift from lane centre in metres.
+- `traffic.revealSeconds` sets the minimum warning on both views.
 - `rules` sets the collision margins, pass threshold, scoring, combo window and restart delay.
 - `lights` adjusts rear LED and lens intensity.
 
@@ -129,9 +128,35 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - `camera.passKick` scales the brief vertical kick. Setting `wind.shake` to zero
   disables it along with normal camera vibration.
 
+Run `node scripts/traffic.js` for 200 seeds per mode at default settings
+and again with 70% of each section margin and 125% of its density target.
+It replays the full-throttle and guided paths at 120 Hz, checks live gaps
+and first visibility, and separately brakes to a stop in each fixed section.
+The first fork is excluded from density statistics to omit the clear approach.
+`rejected` counts failed sight checks across all proposed layouts, including
+retries. `omitted` counts gaps longer than the configured rest window after
+placements were dropped. Use `CAPACITY=1 node scripts/traffic.js` to measure
+sustained density with the budget set to the physical ceiling.
+
+The 200-seed fixed-section runs below use five forks after the initial
+approach, starting at 325 km/h. Capacity is measured by saturating the
+generator at default margins. It is an estimate for this planner. The
+stress run uses narrower margins and can fit more traffic.
+
+| Section | Capacity per 100 m | Default per 100 m | Stress per 100 m | Minimum / median bumper gap | Heavy share | Visibility rejections |
+| --- | --- | --- | --- | --- | --- | --- |
+| Easy | 2.36 | 2.09 | 2.41 | 30.0 / 158.0 m | 5.0% | 18.5% |
+| Medium | 4.19 | 3.86 | 4.22 | 20.0 / 81.8 m | 7.9% | 43.0% |
+| Hard | 5.15 | 4.66 | 5.15 | 12.0 / 69.8 m | 11.9% | 56.2% |
+
+Retries favour sites that leave all routes open. Accepted within-group gaps
+averaged 2.33, 1.76 and 1.65 seconds. At default settings, omitted placements
+left openings above the usual rest window in 741 of 5,440 Easy gaps, 446 of
+4,096 Medium gaps and 597 of 3,040 Hard gaps. The metre floors held throughout.
+
 Run `node scripts/straight.js` to drive each divider and both edges at
 top speed without steering. It reports survival from launch (including
-the 86.8 m approach) and mean score for 128 seeds per line and section.
+each section’s approach) and mean score for 128 seeds per line and section.
 The cutoff is 60 s. Set `TRAFFIC_SEEDS` to change the sample size.
 
 Run `node --test` to check the default traffic settings headlessly with the

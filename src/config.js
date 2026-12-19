@@ -271,47 +271,99 @@ export const cluster = {
 export const laneCount = 4;
 export const startSpeedKmh = 200;
 
-const cruiseKmh = 140;
-const closingKmh = handling.topSpeedKmh - cruiseKmh;
-const spacing = closingKmh / (handling.referenceKmh - cruiseKmh);
-
 export const traffic = {
-  cruiseKmh,
-  // Preserve time to first traffic and lookahead at maximum closing speed.
-  firstMetres: 68,
-  viewDistance: Math.ceil(220 * spacing),
-  fullThrottleMargin: 0.2, // minimum planned side clearance on the extra line
-  laneOffset: 0.5,      // metres from lane centre (use at least 0.30 for blockers)
-  maxSplitSeconds: 1.5, // maximum clear time on a divider at top speed
-  maxEdgeSeconds: 5.6,  // steering limits, roughly one Easy fork
-  chaos: 0.85,
-  transitionSeconds: 4,
-  approachSeconds: 1.85,
-  retimeSeconds: 1.5,
-  speedVariationKmh: 3,
-  order: ['easy', 'medium', 'hard'],
-  hardInterval: [30, 60],  // seconds between starts
-  // Durations and brake intervals in seconds, density per 100 m, clearances
-  // in metres. Density × planned closing speed gives the encounter rate
-  // (~2.4 / 1.85 / 2.5 cars per second). Approach speeds are relative to traffic.
+  baseSpeedMultiplier: 1.0, // Scales section and optional class speeds together.
+  vehicles: {
+    // Length, width and height in metres. A null speed inherits section km/h.
+    sedan: { label: 'SEDAN', length: 4.7, width: 1.8, height: 1.45, roofEnd: 0.72, speed: null }, // Low saloon.
+    suv: { label: 'SUV / VAN', length: 5, width: 1.95, height: 1.8, roofEnd: 1.8, speed: null }, // Upright passenger body.
+    box: { label: 'BOX TRUCK', length: 7.5, width: 2.4, height: 3.2, speed: null }, // Rigid delivery truck.
+    container: { label: 'CONTAINER', length: 18, width: 2.55, height: 4, speed: null }, // Tractor and trailer.
+    bus: { label: 'BUS', length: 12, width: 2.55, height: 3.2, speed: null }, // Coach with a window band.
+  },
+  models: {
+    paints: [0xe7e6e1, 0x545962, 0xa6aaaf, 0x34373b, 0xbfc3c7], // Body paint palette.
+    cabLength: 2.35,        // Rigid truck cab length in metres.
+    tractorLength: 3.2,     // Container tractor cab length in metres.
+    trailerGap: 0.22,       // Air gap behind a truck cab in metres.
+    deckHeight: 0.95,       // Freight box floor in metres.
+    busFloor: 0.4,          // Coach body base in metres.
+    windowBand: 0.29,       // Bus window height as a fraction of body height.
+    pillarSpacing: 1.55,    // Metres between coach window pillars.
+    ribSpacing: 0.55,       // Metres between container ribs.
+    wheelRadius: 0.34,      // Passenger tyre radius in metres.
+    heavyRadius: 0.47,      // Commercial tyre radius in metres.
+  },
+  suvShare: 0.36,          // Fraction of passenger vehicles with the taller body.
+  busShare: 0.25,          // Fraction of heavy vehicles that are buses.
+  containerShare: 0.35,    // Fraction of trucks with a container trailer.
+  truckRightShare: 0.8,    // Fraction of trucks assigned to the two right lanes.
+  platoonSize: [1, 5],     // Inclusive vehicle count for each independent lane group.
+  headwaySigma: 0.32,      // Standard deviation of the natural log of following time.
+  revealSeconds: 0.8,      // Minimum warning before first possible bumper contact.
+  revealReserve: 0.05,     // Extra seconds for sampling and exit drift between branches.
+  labelHeight: 0.55,       // Metres above the roof for the L overlay.
+  labelScale: 0.03,        // Label height per metre of distance in the debug view.
+  overlaySeconds: 2.2,     // Seconds of road shown ahead at maximum closing speed.
+  firstMetres: 68,         // Minimum clear approach on a fresh run.
+  viewDistance: 281,       // Metres of planned traffic to keep ahead of the driver.
+  fullThrottleMargin: 0.2, // Minimum planned side clearance on the extra line.
+  laneOffset: 0.5,         // Maximum metres from lane centre.
+  mirrorSpace: 0.1,        // Reserve on either side inside the lane, metres.
+  joinBuffer: 14,          // End reserve for the longest body and a turning player.
+  sweepMargin: 0.3,        // Extra metres along the road for yaw and sampling.
+  gapAttempts: 12,         // Valid time draws before skipping an unsafe placement.
+  siteStep: 1,             // Metres to move a blocked site before trying again.
+  rowOffset: 0.6,          // Minimum longitudinal stagger between lane centres.
+  rowSpan: 4.6,            // Avoid three abreast inside this many metres.
+  planAttempts: 100,       // Limit on alternative route simulations per fork.
+  retryEvery: 8,           // Redraw the fork timing after this many failed steering plans.
+  retryExtension: 1,       // Extra seconds per retry batch for a short speed transition.
+  planChoices: 4,          // Compare feasible layouts to retain distinct branches.
+  transitionSeconds: 4,    // Seconds over which route margins and density blend.
+  approachSeconds: 1.85,   // Steering lead before the first fork.
+  retimeSeconds: 1.5,      // Correct the schedule after this much arrival drift.
+  speedVariationKmh: 3,    // Variation in the braking route's target speed.
+  order: ['easy', 'medium', 'hard'], // Automatic section cycle.
+  hardInterval: [30, 60],  // Seconds between Hard starts.
   sections: {
     easy: {
-      duration: [10, 15], density: 6 / spacing, routes: 3, margin: 1,
-      forkSeconds: 5.6, brakeEvery: 0, approachKmh: closingKmh,
-      timing: [0.87, 1.2],
+      flowSpeed: 140,         // Free-flow speed in km/h before scaling.
+      headway: 2.2,           // Arithmetic mean within a platoon, seconds.
+      between: [3.5, 8],      // Uniform rest between platoons, seconds.
+      minGap: 30,             // Absolute bumper gap in metres.
+      heavyShare: 0.05,       // Trucks and buses combined.
+      density: 2.1,           // Vehicles per 100 m across all lanes.
+      duration: [10, 15], routes: 3, margin: 1, // Seconds, guided lines and side clearance in metres.
+      forkSeconds: 5.6, brakeEvery: 0, approachKmh: 185, // Fork duration, brake interval and closing speed.
+      timing: [0.87, 1.2],    // Duration multiplier range.
     },
     medium: {
-      duration: [20, 30], density: 7.9, routes: 2, margin: 0.6,
-      forkSeconds: 5, brakeEvery: 5, approachKmh: 66,
-      timing: [0.76, 1.24],
+      flowSpeed: 110,         // Free-flow speed in km/h before scaling.
+      headway: 1.6,           // Arithmetic mean within a platoon, seconds.
+      between: [2.5, 5],      // Uniform rest between platoons, seconds.
+      minGap: 20,             // Absolute bumper gap in metres.
+      heavyShare: 0.08,       // Trucks and buses combined.
+      density: 3.9,           // Vehicles per 100 m across all lanes.
+      duration: [20, 30], routes: 2, margin: 0.6, // Seconds, guided lines and side clearance in metres.
+      forkSeconds: 5, brakeEvery: 5, approachKmh: 66, // Fork duration, brake interval and closing speed.
+      timing: [0.76, 1.24],   // Duration multiplier range.
     },
     hard: {
-      duration: [8, 12], density: 12.6, routes: 2, margin: 0.4,
-      forkSeconds: 4, brakeEvery: 2, approachKmh: 64,
-      timing: [0.78, 1.22],
+      flowSpeed: 100,         // Free-flow speed in km/h before scaling.
+      headway: 1.4,           // Arithmetic mean within a platoon, seconds.
+      between: [2, 3.5],      // Uniform rest between platoons, seconds.
+      minGap: 12,             // Absolute bumper gap in metres.
+      heavyShare: 0.12,       // Trucks and buses combined.
+      density: 4.7,           // Vehicles per 100 m across all lanes.
+      duration: [8, 12], routes: 2, margin: 0.4, // Seconds, guided lines and side clearance in metres.
+      forkSeconds: 4, brakeEvery: 2, approachKmh: 64, // Fork duration, brake interval and closing speed.
+      timing: [0.78, 1.22],   // Duration multiplier range.
     },
   },
 };
+
+export const flowKmh = (profile, type) => (type?.speed ?? profile.flowSpeed) * traffic.baseSpeedMultiplier;
 
 export const rules = {
   playerWidth: 2.02,      // body width without mirrors, metres
