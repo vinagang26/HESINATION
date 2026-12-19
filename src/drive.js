@@ -97,6 +97,7 @@ export class Drive {
 
   shift(delta) {
     const g = this.tune.gearbox;
+    if (delta > 0 && (this.gear === g.redlineKmh.length || this.pendingGear === g.redlineKmh.length)) return;
     if (this.pendingGear) {
       this.grindRemaining += g.grindDelay;
       return 'grind';
@@ -177,10 +178,11 @@ export class Drive {
     const u = clamp((this.speed - start) / Math.max(0.01, top - start), 0, 1);
     const power = t.powerPerTon + extraPower * u * u * (3 - 2 * u);
     let thrust = Math.min(t.launchAcceleration, power / Math.max(this.speed, 0.1));
-    let limit = top;
+    let limit = top, gearRedline;
     if (manual) {
       thrust *= this.manualPull(dt, gas);
-      limit = Math.min(top, t.gearbox.redlineKmh[this.gear - 1] / 3.6);
+      gearRedline = t.gearbox.redlineKmh[this.gear - 1] / 3.6;
+      limit = Math.min(top, gearRedline);
     } else if (this.manual || this.pendingGear) this.resetShift();
     this.manual = manual;
     let force = thrust * this.throttle - drag - t.engineBraking * (1 - this.throttle)
@@ -192,7 +194,7 @@ export class Drive {
         const gap = (limit - this.speed) * 3.6;
         force *= Math.sqrt(clamp(gap / t.gearbox.limiterBandKmh, 0, 1));
       }
-      this.updateLimiterAudio(dt, gas && !this.pendingGear && this.speed >= limit);
+      this.updateLimiterAudio(dt, gas && !this.pendingGear && this.speed >= gearRedline);
     }
     this.speed = clamp(this.speed + force * dt, 0, limit);
     if (!manual) this.selectAutoGear();

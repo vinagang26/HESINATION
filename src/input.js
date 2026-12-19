@@ -1,5 +1,9 @@
 const keys = { KeyW: 'gas', KeyS: 'brake', KeyA: 'left', KeyD: 'right' };
 
+export function isActionPress(event) {
+  return !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey;
+}
+
 export function keyboard(isPaused) {
   const state = { gas: false, brake: false, left: false, right: false };
   const clear = () => {
@@ -7,7 +11,7 @@ export function keyboard(isPaused) {
   };
   window.addEventListener('keydown', (event) => {
     const action = keys[event.code];
-    if (isPaused() || !action || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isPaused() || !action || !isActionPress(event)) return;
     state[action] = true;
   });
   window.addEventListener('keyup', ({ code }) => {

@@ -4,6 +4,7 @@ import { handling, sound } from '../src/config.js';
 import { DriveSound } from '../src/sound.js';
 import { Drive, upshiftRpm } from '../src/drive.js';
 import { lateralLimit } from '../src/highway.js';
+import { isActionPress } from '../src/input.js';
 import { rollingDrive } from '../src/path.js';
 
 const dt = 1 / 120;
@@ -66,7 +67,7 @@ test('manual tapers smoothly to each limiter and reaches 325 in seventh', () => 
     for (let i = 0; i < 120; i++) {
       const pitch = car.pitch;
       car.step(dt, gas, manual);
-      assert.ok(car.limiting);
+      assert.equal(car.limiting, gear < redlineKmh.length);
       assert.equal(car.speed, cap);
       assert.ok(car.pitch >= 0 && car.pitch <= pitch);
     }
@@ -77,6 +78,55 @@ test('manual tapers smoothly to each limiter and reaches 325 in seventh', () => 
   assert.equal(car.gear, 7);
   car.step(dt, { gas: true, brake: true }, manual);
   assert.ok(car.speed < 325 / 3.6);
+});
+
+test('full throttle from the rolling start through ten seconds at top speed', () => {
+  for (const manual of [true, false]) {
+    const car = rollingDrive();
+    const cap = handling.topSpeedKmh / 3.6;
+    let ticks = 0;
+    while (car.speed < cap && ticks < 60 / dt) {
+      if (manual && !car.pendingGear && car.upshiftRpm !== null && car.rpm >= car.upshiftRpm) {
+        assert.equal(car.shift(1), undefined);
+      }
+      car.step(dt, gas, { manual });
+      ticks++;
+    }
+    // Recorded before separating the speed cap from the rev limiter.
+    assert.equal(ticks, manual ? 3290 : 2503);
+    assert.equal(car.gear, redlineKmh.length);
+    const rpm = car.rpm;
+    assert.ok(rpm < redlineRpm && rpm >= handling.gearbox.fullPull * redlineRpm);
+    for (let i = 0; i < 10 / dt; i++) {
+      car.step(dt, gas, { manual });
+      assert.equal(car.speed, cap);
+      assert.equal(car.rpm, rpm);
+      assert.equal(car.limiting, false); // HUD flash
+      assert.equal(car.ignitionCut, false);
+      assert.equal(car.cutStarted, false);
+      assert.equal(car.grindRemaining, 0);
+    }
+  }
+});
+
+test('upshift is silent entering seventh, in seventh and during a downshift from seventh', () => {
+  const car = rollingDrive();
+  car.gear = redlineKmh.length - 1;
+  car.shift(1);
+  for (const target of [redlineKmh.length, 0, redlineKmh.length - 1]) {
+    assert.equal(car.shift(1), undefined);
+    assert.equal(car.pendingGear, target);
+    assert.equal(car.grindRemaining, 0);
+    if (target === 0) car.shift(-1);
+    else advance(car, shiftTicks);
+  }
+});
+
+test('both shift keys accept fresh presses and ignore held-key repeats', () => {
+  for (const code of ['KeyE', 'KeyQ']) {
+    assert.equal(isActionPress({ code, repeat: false }), true);
+    assert.equal(isActionPress({ code, repeat: true }), false);
+  }
 });
 
 test('three seconds on the limiter costs distance and speed against shifting on time', t => {

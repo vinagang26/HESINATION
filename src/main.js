@@ -7,7 +7,7 @@ import { handling, camera, cockpit, wind, sound, rules, traffic, lights, laneCou
 import { Cockpit } from './cockpit.js';
 import { Chase } from './chase.js';
 import { rollingDrive } from './path.js';
-import { keyboard } from './input.js';
+import { isActionPress, keyboard } from './input.js';
 import { loadAMG } from './amg.js';
 import { setupLighting } from './lighting.js';
 import { buildHighway } from './highway.js';
@@ -123,7 +123,7 @@ async function start() {
   }
   restart();
   window.addEventListener('keydown', event => {
-    if (options.paused || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (options.paused || !isActionPress(event)) return;
     if (options.driving.manual && !run.hit && (event.code === 'KeyE' || event.code === 'KeyQ')) {
       audio.unlock();
       if (drive.shift(event.code === 'KeyE' ? 1 : -1) === 'grind') audio.playEffect('grind');
