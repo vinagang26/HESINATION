@@ -41,7 +41,7 @@ test('original launch and steering through 200, then a reachable 325 km/h limite
   assert.ok(car.speed < 325 / 3.6);
 });
 
-test('FOV, shake and audio preserve 200 and continue rising to 325', () => {
+test('FOV follows the speed curve while wind and audio preserve their 200 km/h response', () => {
   const car = rollingDrive();
   const chase = new Chase(camera, wind);
   chase.setFovOffset(5);
@@ -51,20 +51,21 @@ test('FOV, shake and audio preserve 200 and continue rising to 325', () => {
     tune: sound, ctx: { currentTime: 0 }, gear: 0, shiftRemaining: 0,
     note: { frequency: param() }, rumble: { frequency: param() },
     tone: { frequency: param() }, lowpass: { frequency: param() },
-    engine: { gain: param() }, air: { gain: param() },
+    engine: { gain: param() }, air: { gain: param() }, windBass: { gain: param() },
   });
-  let fov = 0, gain = 0, rpm = 0;
-  for (const kmh of [200, 285, 310, 320, 325]) {
+  let fov = 0, gain = 0, rpm = 0, cutoff = 0;
+  for (const kmh of [200, 285, 300, 310, 320, 325]) {
     car.speed = kmh / 3.6;
-    chase.lastSpeed = car.speed;
     chase.update(20, car);
     audio.update(dt, car);
     assert.ok(chase.dynamicFov > fov && audio.air.gain.value > gain);
     fov = chase.dynamicFov;
     gain = audio.air.gain.value;
+    assert.ok(audio.lowpass.frequency.value > cutoff);
+    cutoff = audio.lowpass.frequency.value;
     close(chase.camera.fov, fov + 5);
     if (kmh === 200) {
-      close(fov, 73.0827569076585);
+      close(fov, 55 + 33 * (200 / 325) ** 2.2);
       close(gain, 0.2947002297134936);
       close(audio.note.frequency.value * 60, 6400);
     } else {
@@ -77,4 +78,10 @@ test('FOV, shake and audio preserve 200 and continue rising to 325', () => {
   close(gain, sound.windLevel);
   close(audio.lowpass.frequency.value, sound.windTopHz);
   assert.ok(rpm < sound.redlineRpm);
+  close(audio.windBass.gain.value, 0);
+  audio.update(dt, car, 1);
+  close(audio.windBass.gain.value, sound.windBassLevel);
+  close(audio.air.gain.value, gain * (1 + sound.windBoost));
+  close(audio.lowpass.frequency.value, cutoff + sound.windExtraHz);
+  close(audio.note.frequency.value * 60, rpm);
 });

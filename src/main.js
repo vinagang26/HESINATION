@@ -25,6 +25,14 @@ async function start() {
   const renderer = setupLighting(scene, document.querySelector('canvas'));
   const chase = new Chase(camera, wind);
   const blur = new MotionBlur();
+  const { highSpeed } = chase;
+  const debug = document.getElementById('debug');
+  const speedGuide = document.getElementById('speed-guide');
+  const vignette = document.getElementById('vignette');
+  function configureVignette() {
+    vignette.style.setProperty('--clear', camera.highSpeed.vignetteStart * 100 + '%');
+  }
+  configureVignette();
   scene.add(chase.camera);
   const streaks = new Wind(chase.camera, wind);
   const audio = new DriveSound(sound);
@@ -51,6 +59,7 @@ async function start() {
       Object.assign(lights, next.lights);
       configureCluster(next.cluster);
       streaks.configure();
+      configureVignette();
       audio.configure();
     });
   }
@@ -117,7 +126,7 @@ async function start() {
   const input = keyboard(() => options.paused);
 
   function resetBlur() {
-    if (options.effects.blur === 'off') blur.disable();
+    if (!options.effects.blur) blur.disable();
     else blur.reset();
     resetStats();
   }
@@ -161,6 +170,13 @@ async function start() {
     }
     if (event.code === 'Digit6' || event.code === 'Numpad6') options.toggleRoll();
     if (event.code === 'KeyF') toggleStats();
+    if (!debug.hidden && !hud.classList.contains('hud-hidden') && !run.hit) {
+      if (event.code === 'Digit7' || event.code === 'Numpad7') options.toggleHighSpeed();
+      if ((event.code === 'Digit8' || event.code === 'Numpad8') && options.effects.highSpeed) {
+        audio.unlock();
+        highSpeed.replay = true;
+      }
+    }
     if (!run.hit) scoreKey(event.code, run.scoring);
     if (event.code === 'KeyK') toggleWheelDebug();
     if (event.code === 'KeyU') toggleHUD();
@@ -194,7 +210,9 @@ async function start() {
     const before = drive.distance, speed = drive.speed, lateral = drive.lateralSpeed;
     drive.step(dt, input.state, options.driving);
     run.step(dt, drive, drive.distance - before, elapsed, inside);
-    if (options.effects.blur !== 'off') blur.update(dt, drive, camera.blur);
+    const scale = options.effects.highSpeed / 100;
+    if (highSpeed.update(dt, drive.speed * 3.6, camera.highSpeed, scale) && !run.hit) audio.playPunch(scale);
+    if (options.effects.blur) blur.update(dt, drive, camera.blur);
     chase.update(dt, drive, run.hit ? [] : run.cars);
     seat.update(dt, drive, (drive.speed - speed) / dt, (drive.lateralSpeed - lateral) / dt);
     if (run.hit) {
@@ -202,7 +220,7 @@ async function start() {
       restartAt = performance.now() + rules.freezeSeconds * 1000;
       audio.setCrashed(true);
     }
-    audio.update(dt, drive);
+    audio.update(dt, drive, highSpeed.overdrive);
     return run.hit;
   }
 
@@ -221,14 +239,18 @@ async function start() {
     dirty = false;
     const rollScale = options.effects.roll / 100;
     if (chase.rollScale !== rollScale) chase.setRollScale(rollScale);
-    streaks.update(drive.distance, inside ? 0 : chase.windStrength);
     if (inside && options.paused) {
       preview.look = lookFraction * cockpit.lookLimit;
       preview.pose(chase);
     } else if (inside) seat.pose(chase);
     const view = inside ? seat.camera : chase.camera;
-    if (options.effects.blur === 'off' || options.paused || run.hit) renderer.render(scene, view);
-    else blur.render(renderer, scene, view, drive.distance, camera.blur, options.effects.blur, inside);
+    streaks.update(drive.distance, chase.windStrength, highSpeed.overdrive, inside ? view : null);
+    vignette.style.opacity = highSpeed.overdrive * camera.highSpeed.vignette;
+    if (!debug.hidden) {
+      speedGuide.textContent = `${(drive.speed * 3.6).toFixed(1)} km/h · Overdrive ${highSpeed.overdrive.toFixed(2)}`;
+    }
+    if (!options.effects.blur || options.paused || run.hit) renderer.render(scene, view);
+    else blur.render(renderer, scene, view, drive.distance, camera.blur, options.effects.blur, inside, highSpeed.blur);
     if (!options.paused) showStats(time, renderer.info.render, run.cars.length, run.scoring.pointsPerMinute);
   }
   frame(performance.now());

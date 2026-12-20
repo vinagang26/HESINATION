@@ -85,7 +85,7 @@ test('reprojection uses road travel across a wrap, a moving eye and the last ren
     },
   };
   const blur = new MotionBlur();
-  const render = distance => blur.render(renderer, scene, view, distance, camera.blur, 'high', true);
+  const render = distance => blur.render(renderer, scene, view, distance, camera.blur, 100, true);
   render(9);
   assert.equal(blur.pass, undefined);
   const previous = new Vector3(2, 1, -10).project(view);
@@ -96,6 +96,8 @@ test('reprojection uses road travel across a wrap, a moving eye and the last ren
   assert.deepEqual(draws, [[true, true, true], [false, true, true], 'fullscreen', [true, false, true]]);
   assert.ok(sun.shadow.camera.layers.test(car.layers) && sun.shadow.camera.layers.test(rail.layers));
   const u = blur.pass.uniforms;
+  assert.equal(u.samples.value, 16);
+  assert.equal(u.maxPixels.value, 128);
   const point = new Vector3(2, 1, -8).project(view).applyMatrix4(u.clipToWorld.value);
   assert.ok(point.applyMatrix4(u.worldToPrevious.value).distanceTo(previous) < 1e-10);
   const matrix = u.worldToPrevious.value.clone();
@@ -104,6 +106,19 @@ test('reprojection uses road travel across a wrap, a moving eye and the last ren
   blur.reset();
   render(0);
   assert.deepEqual(draws.at(-1), [true, true, true]);
-  blur.disable();
+  renderer.getDrawingBufferSize = size => size.set(1920, 1080);
+  render(1);
+  const draw = (level, boost) => {
+    blur.update(1 / 60, { speed: 325 / 3.6, throttle: 0 }, camera.blur);
+    blur.render(renderer, scene, view, 2, camera.blur, level, false, boost);
+  };
+  draw(100, 1);
+  assert.equal(u.maxPixels.value, 144);
+  draw(60, 1.25);
+  assert.equal(u.maxPixels.value, 108);
+  assert.ok(Math.abs(u.exposure.value - camera.blur.chase * 0.75 * blur.strength) < 1e-8);
+  const before = draws.length;
+  draw(0, 1.4);
+  assert.deepEqual(draws.slice(before), [[true, true, true]]);
   assert.equal(blur.pass, undefined);
 });

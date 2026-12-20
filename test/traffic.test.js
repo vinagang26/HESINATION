@@ -468,7 +468,7 @@ test('passed instances stay visible until completely behind the widest chase vie
     drive.throttle = 1;
     drive.lateralSpeed = side * handling.lateralSpeed;
     chase.update(10, drive);
-    cam.fov = camera.fovAtSpeed + camera.kickFov;
+    cam.fov = camera.maxFov;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     const view = new Frustum().setFromProjectionMatrix(

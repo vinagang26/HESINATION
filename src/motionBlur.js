@@ -44,8 +44,14 @@ const fragmentShader = /* glsl */ `
     float pixels = length(velocity);
     float span = min(maxPixels, pixels * exposure * edge * nearWeight);
     if (span < 1.0) return texture2D(image, vUv).rgb;
-    vec2 stepUv = velocity / pixels / resolution * (span / float(samples - 1));
-    vec2 uv = vUv - stepUv * (0.5 * float(samples - 1));
+    // Shift the sampling window inward at the border instead of repeating the last texel.
+    vec2 path = velocity / pixels / resolution * span;
+    vec2 toEdge = mix(vUv, 1.0 - vUv, step(vec2(0.0), path)) / max(abs(path), vec2(1e-6));
+    float start = min(0.5, min(toEdge.x, toEdge.y)) - 1.0;
+    // Screen-stable interleaved gradient noise breaks up copies of thin posts.
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec2 stepUv = path / float(samples);
+    vec2 uv = vUv + path * start + stepUv * jitter;
     vec3 sum = vec3(0.0);
     for (int i = 0; i < samples; ++i) {
       sum += texture2D(image, uv).rgb;
@@ -118,18 +124,23 @@ export class MotionBlur {
       : MathUtils.damp(this.strength, speed * (1 + boost), 1 / tune.speedTime, dt);
   }
 
-  render(renderer, scene, camera, distance, tune, level, inside) {
+  render(renderer, scene, camera, distance, tune, percent, inside, boost = 1) {
+    if (!percent) {
+      this.disable();
+      renderer.render(scene, camera);
+      return;
+    }
     if (this.previousDistance === undefined || this.strength === 0) {
       renderer.render(scene, camera);
     } else {
       const { target, quad, uniforms: u } = this.pass ??= createPass(tune.antialiasSamples);
       const size = renderer.getDrawingBufferSize(u.resolution.value);
       target.setSize(size.x, size.y);
-      const preset = tune[level];
+      const amount = percent / 100 * boost;
       const view = inside ? tune.cockpit : tune.chase;
 
-      u.maxPixels.value = tune.maxPixels * preset.strength;
-      u.samples.value = preset.samples;
+      u.maxPixels.value = size.y * tune.maxHeight * Math.min(1, amount);
+      u.samples.value = tune.samples;
       u.radii.value.set(tune.sharpRadius, tune.edgeRadius);
       u.distances.value.set(tune.nearMetres, tune.farMetres);
 
@@ -153,7 +164,7 @@ export class MotionBlur {
       if (this.elapsed > 0) {
         this.shift.makeTranslation(0, 0, this.previousDistance - distance);
         u.worldToPrevious.value.multiplyMatrices(this.previous, this.shift);
-        u.exposure.value = view * preset.strength * this.strength / (this.elapsed * tune.referenceFps);
+        u.exposure.value = view * amount * this.strength / (this.elapsed * tune.referenceFps);
       }
       u.clipToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
       u.eye.value.setFromMatrixPosition(camera.matrixWorld);

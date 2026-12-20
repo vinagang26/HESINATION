@@ -68,10 +68,12 @@ export const camera = {
   height: 2.14,          // above the road
   tiltDeg: 8.3,          // positive looks down
   fov: 55,               // vertical field of view, in degrees
-  fovAtSpeed: 78,        // at top speed
+  fovAtSpeed: 88,        // Steady chase angle in degrees at the limiter before overdrive.
+  fovExponent: 2.2,      // Higher values save more chase widening for high speeds.
+  fovTime: 0.35,         // Seconds for both views to follow changes in speed.
   pullBack: 0.22,        // extra distance at top speed
   rise: 0.14,            // extra height at top speed
-  speedTime: 0.35,       // smooths changes in FOV, distance and height
+  speedTime: 0.35,       // Smooth changes in chase distance and height.
   followTime: 0.11,      // lateral camera lag when steering
   aimTime: 0.16,         // smoothing for pan
   panDeg: 1.55,          // look into a lane change
@@ -85,37 +87,58 @@ export const camera = {
     percent: 100,       // Default share of the configured roll angles.
     maxPercent: 150,    // Upper end of the camera roll slider.
   },
+  maxFov: 98,            // Limit the chase angle in degrees after all effects and offsets.
+  highSpeed: {
+    percent: 100,       // Default strength of the punch and overdrive.
+    startKmh: 300,      // Trigger on the way up and begin the overdrive curve here.
+    fullKmh: handling.topSpeedKmh, // Reach full overdrive at the limiter.
+    releaseKmh: 298,    // Leave high speed mode only after dropping this far.
+    rearmKmh: 290,      // Stay below this speed to earn another punch.
+    rearmTime: 1.5,     // Continuous seconds below the rearm speed.
+    attack: 0.62,       // Seconds to ease into the wider view and camera movement.
+    cockpitAttack: 0.54, // Seconds to reach the stronger cockpit punch.
+    duration: 1.15,     // Seconds for the chase mount and low-speed preview to settle.
+    rampKmh: 275,       // Begin the extra widening here in both views.
+    rampExponent: 1.2,  // Lower values spread more widening across the early part of the ramp.
+    fovReleaseKmh: 290, // Fade the held angle from full at 300 to zero at this speed.
+    chaseFov: 2.5,        // Extra chase degrees held after reaching the peak.
+    cockpitFov: 2,      // Extra cockpit degrees held after reaching the peak.
+    chaseBack: 0.75,     // Metres to throw the chase camera back at the peak.
+    eyeBack: 0.055,     // Metres the driver stays back above 300 km/h.
+    pitchUp: 0.9,       // Degrees the driver looks up while holding the punch.
+    punchBlur: 0.18,    // Extra fraction of blur during the punch.
+    blurTime: 0.88,      // Seconds the burst of extra blur lasts.
+    chaseRampFov: 7.5,    // Extra chase degrees from the speed ramp at the limiter.
+    cockpitRampFov: 6,  // Extra cockpit degrees from the speed ramp at the limiter.
+    overdriveBack: 0.5, // Metres of chase pullback to keep after the punch.
+    overdriveBlur: 0.25, // Extra fraction of blur at full overdrive.
+    vignette: 0.15,     // Fraction of edge brightness removed at full overdrive.
+    vignetteStart: 0.52, // Fraction of the distance to the edge that stays clear.
+  },
   blur: {
-    defaultLevel: 'low', // Start new players with this amount of blur.
+    percent: 60,         // Default motion blur slider position.
     startKmh: 120,       // Begin blurring above this speed.
-    fullKmh: 325,        // Reach full blur at this speed.
+    fullKmh: handling.topSpeedKmh, // Reach full blur at the limiter.
     speedTime: 0.16,     // Seconds to smooth speed changes.
     throttleBoost: 0.22, // Extra fraction of blur on a sudden throttle press.
     throttleTime: 0.38,  // Seconds for the throttle boost to settle.
-    chase: 0.40,         // Share of the camera motion to smear in chase view.
-    cockpit: 0.52,       // Share of the camera motion to smear in cockpit view.
+    chase: 1.20,         // Frames of chase motion to smear at 100% before boosts.
+    cockpit: 1.56,       // Frames of cockpit motion to smear at 100% before boosts.
     referenceFps: 60,    // Use one frame at this rate as the exposure time.
     antialiasSamples: 2, // Smooth distant road edges before blurring.
-    maxPixels: 48,       // Longest streak in drawing buffer pixels on High.
+    maxHeight: 144 / 1080, // Longest smear as a fraction of screen height.
+    samples: 16,         // Jittered samples along each smear.
     sharpRadius: 0.24,   // Keep this fraction of the distance to the screen edge clear.
     edgeRadius: 0.88,    // Reach full blur this far from the centre.
     nearMetres: 10,      // Nearby objects get the full effect up to this distance.
     farMetres: 52,       // Fade out the effect completely at this distance.
-    low:  { strength: 0.55, samples: 8 },  // Shorter streaks and fewer samples on Low.
-    high: { strength: 1, samples: 12 },    // Full streak length and smoother sampling on High.
   },
 
   // Longitudinal camera motion. Positive distances are magnitudes.
   throttleBack: 0.32,    // extra metres behind the car at full throttle
   brakeIn: 0.40,         // metres closer when braking
   surgeTime: 0.17,       // response time of the camera mount
-  brakeFov: 4.2,         // degrees removed under full braking
   brakeFadeKmh: 38,      // ease brake effects out below this speed
-  kickFov: 9,            // peak extra degrees on hard acceleration
-  kickStart: 3.5,        // acceleration in m/s² where the kick begins
-  kickFull: 8,           // m/s² for full effect
-  kickAttack: 0.065,     // seconds to open up
-  kickDecay: 0.58,       // seconds to settle back toward speed-based FOV
   passGap: 0.30,         // kick below this side clearance in metres
   passKick: 1.25,        // vertical impulse in multiples of wind.shake
   passResponse: { quietKmh: 20, fullKmh: 180, quietLevel: 0.015, farLevel: 0.38, maxGap: 1 },
@@ -173,8 +196,9 @@ export const cockpit = {
   fov: 65,             // Vertical field of view in degrees before speed and settings.
   near: 0.05,          // Closest visible distance in metres.
   far: 650,            // Farthest visible distance in metres.
-  speedFovScale: 0.35, // Fraction of chase widening at top speed.
-  kickFovScale: 0.30,  // Fraction of the chase acceleration kick in degrees.
+  fovAtSpeed: 82,      // Steady cockpit angle in degrees at the limiter before overdrive.
+  fovExponent: 2.45,   // Keep at least three degrees of widening from 300 to 325 km/h.
+  maxFov: 90,          // Limit the cockpit angle in degrees after all effects and offsets.
   shake: 0.22,         // Fraction of wind shake and close-pass movement, zero disables both.
   movement: 0.018,     // Maximum head movement per axis in metres under braking or cornering.
   movementTime: 0.12,  // Seconds for the head to respond to changes in acceleration.
@@ -187,7 +211,12 @@ export const cockpit = {
 export const wind = {
   startKmh: 180,         // streaks and shake fade in above this speed
   shake: 0.014,          // peak camera offset in metres at top speed
-  shakeHz: 11,
+  shakeHz: 11,           // Base vibration frequency in hertz.
+  shakeReduction: 0.40,  // Fraction of the original shake removed at full overdrive.
+  fineFrequency: 2,      // Frequency multiplier for the finer vibration.
+  fineAmplitude: 0.25,   // Fine vibration as a fraction of the original shake.
+  streakScale: 1.6,      // Multiply streak length and count at full overdrive.
+  cockpitEdge: 0.25,     // Restrict streaks to this fraction of each side of the windscreen.
   // A pair of overlaid waves per axis. Set shake to 0 to disable both.
   shakeX: [0.61, 1, 1.73],  // first wave weight, frequency ratios
   shakeY: [0.73, 1.27, 2.11],
@@ -262,6 +291,21 @@ export const sound = {
   windLowHz: 90,         // remove sub-bass
   windCutoffHz: 620,     // low-speed upper frequency
   windTopHz: 3200,       // top-speed upper frequency
+  windBoost: 0.32,       // Extra fraction of wind volume at full overdrive.
+  windExtraHz: 2100,     // Raise the wind cutoff by this many hertz at full overdrive.
+  windBassHz: 68,        // Centre frequency of the low wind rumble.
+  windBassLevel: 0.86,   // Gain of the narrow bass band at full overdrive.
+  punch: {
+    thumpHz: 105,        // Starting frequency of the low thump.
+    endHz: 42,           // Final frequency of the low thump.
+    thumpLevel: 0.62,    // Peak thump gain before the SFX slider.
+    thumpAttack: 0.024,  // Seconds to reach full thump volume.
+    thumpTime: 0.22,     // Total thump length in seconds.
+    swellHz: 360,        // Roll off high frequencies above this point for a low air rumble.
+    swellLevel: 0.78,    // Peak rumble gain before the SFX slider.
+    swellAttack: 0.16,   // Seconds to build the low rush under the thump.
+    swellTime: 0.58,     // Total length of the low rush in seconds.
+  },
 };
 
 // Bottom-centre instruments. The readout scales with the cluster width.

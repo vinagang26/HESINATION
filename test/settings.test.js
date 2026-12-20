@@ -43,7 +43,7 @@ test('resuming skips paused time and keeps the fractional physics step', () => {
   assert.equal(ticks, 1);
 });
 
-test('FOV offset follows speed, throttle kick and braking, including after reset', () => {
+test('FOV offset follows speed through acceleration and braking, including after reset', () => {
   const normal = new Chase(camera, wind);
   const adjusted = new Chase(camera, wind);
   const drive = rollingDrive();

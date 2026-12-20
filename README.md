@@ -27,8 +27,15 @@ catches up. Only the tick disappears in seventh.
 With Assists Off, holding a hard turn above 150 km/h can slide the rear out.
 Tap the opposite direction to catch it. Short steering taps stay precise.
 
+Crossing 300 km/h adds a short camera and sound punch. Stay below 290 km/h
+for 1.5 seconds to arm it again. Overdrive builds from 300 to 325 in both views.
+**High-speed effect** scales both effects and defaults to 100%. **Motion blur**
+defaults to 60%. Set it to 0% to skip the blur pass entirely.
+While the **F** guide is visible, **7** toggles the high-speed effect and **8**
+replays the punch when enabled. Neither key changes saved settings.
+
 Press **M** to mute or unmute all sound. Audio starts with the first driving
-key or click. **SFX volume** adjusts the gearbox and limiter pops.
+key or click. **SFX volume** adjusts the gearbox, limiter pops and high-speed punch.
 Passing with less than 0.3 m of side clearance gives the camera a small kick.
 
 Close by at least 15 km/h and pass within one metre to score when your
@@ -141,6 +148,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - Adjust `rollDeg` and `pitchDeg` for visible weight transfer.
 - Reduce `followTime` for a tighter camera. Set `wind.shake` to 0 to remove vibration.
 - The base vertical FOV widens from 55° to 78° at 325 km/h. Tune the acceleration and braking response with `kickFov`, `brakeFov`, `throttleBack` and `brakeIn`.
+- `camera.blur.maxHeight` caps smear as a share of screen height. The default is 144 pixels at 1080p.
+- `camera.highSpeed` controls the punch, overdrive and rearming. `camera.maxFov` limits both views after all offsets.
 - `wind.startKmh` controls the onset of shake and air streaks. `wind.count` controls their density.
 - `sound.master` controls total volume. `sound.windLevel` and `sound.windCurve` shape the rush of air.
 - `sound.manual` controls the clunk, grind, exhaust pops and engine response to actual RPM

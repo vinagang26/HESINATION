@@ -49,6 +49,7 @@ function cockpitControls(group) {
     // here so each FOV control affects only its own view.
     Object.assign(cockpit, {
       fov: base.fov + values.fovOffset - chaseOffset,
+      fovAtSpeed: base.fovAtSpeed + values.fovOffset - chaseOffset,
       eyeRight: base.eyeRight + values.lateral / 100,
       eyeForward: base.eyeForward + values.horizontal / 100,
       eyeUp: base.eyeUp + values.vertical / 100,
@@ -74,14 +75,16 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   const percent = document.getElementById('sfx-percent');
   const caps = panel.elements.fps;
   const { transmission, assists, glass, roadside } = panel.elements;
-  const blur = panel.elements.motionBlur;
+  const { motionBlur: blur, highSpeed } = panel.elements;
   const roll = document.getElementById('roll');
   roll.max = camera.roll.maxPercent;
   roll.defaultValue = camera.roll.percent;
-  for (const radio of blur) radio.defaultChecked = radio.value === camera.blur.defaultLevel;
+  blur.defaultValue = camera.blur.percent;
+  highSpeed.defaultValue = camera.highSpeed.percent;
   const effects = {};
   function showEffects() {
-    document.getElementById('blur-guide').textContent = '5 Blur ' + effects.blur;
+    document.getElementById('blur-guide').textContent = '5 Blur ' + effects.blur + '%';
+    document.getElementById('high-speed-guide').textContent = '7 High-speed effect ' + effects.highSpeed + '%';
     document.getElementById('roll-guide').textContent = '6 Roll ' + effects.roll + '%';
   }
   const driving = {};
@@ -92,7 +95,11 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
   let saved;
   try {
     saved = JSON.parse(localStorage.getItem(storageKey));
-    if (['off', 'low', 'high'].includes(saved?.motionBlur)) blur.value = saved.motionBlur;
+    // Preserve the old endpoints and move the old default Low to the new default.
+    if (saved?.motionBlur === 'off') blur.value = 0;
+    if (saved?.motionBlur === 'high') blur.value = 100;
+    if (Number.isFinite(saved?.motionBlur)) blur.value = saved.motionBlur;
+    if (Number.isFinite(saved?.highSpeed)) highSpeed.value = saved.highSpeed;
     if (Number.isFinite(saved?.roll)) roll.value = saved.roll;
     if (Number.isInteger(saved?.fov)) slider.value = saved.fov;
     if (Number.isInteger(saved?.sfx)) sfx.value = saved.sfx;
@@ -110,11 +117,15 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
 
   function apply() {
     effects.roadside = roadside.value === 'on';
-    effects.blur = blur.value;
+    effects.blur = blur.valueAsNumber;
+    effects.highSpeed = highSpeed.valueAsNumber;
     effects.roll = roll.valueAsNumber;
     showEffects();
-    document.getElementById('roll-percent').value = roll.value + '%';
-    roll.setAttribute('aria-valuetext', roll.value + '%');
+    for (const control of [blur, highSpeed, roll]) {
+      const text = control.value + '%';
+      panel.querySelector(`output[for="${control.id}"]`).value = text;
+      control.setAttribute('aria-valuetext', text);
+    }
     driving.manual = transmission.value === 'manual';
     driving.assists = assists.value === 'on';
     document.getElementById('cluster').classList.toggle('flat', glass.value === 'off');
@@ -133,7 +144,8 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
     try {
       localStorage.setItem(storageKey, JSON.stringify({
         transmission: transmission.value, assists: assists.value, glass: glass.value,
-        roadside: roadside.value, motionBlur: blur.value, roll: roll.valueAsNumber,
+        roadside: roadside.value, motionBlur: blur.valueAsNumber, highSpeed: highSpeed.valueAsNumber,
+        roll: roll.valueAsNumber,
         cockpit: controls.changes(),
         fov: slider.valueAsNumber, fps: Number(caps.value), sfx: sfx.valueAsNumber,
       }));
@@ -174,8 +186,11 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
     driving, effects,
     // Debug comparisons leave the saved settings and form defaults untouched.
     toggleBlur() {
-      effects.blur = effects.blur === 'off'
-        ? (blur.value === 'off' ? camera.blur.defaultLevel : blur.value) : 'off';
+      effects.blur = effects.blur ? 0 : blur.valueAsNumber || camera.blur.percent;
+      showEffects();
+    },
+    toggleHighSpeed() {
+      effects.highSpeed = effects.highSpeed ? 0 : highSpeed.valueAsNumber || camera.highSpeed.percent;
       showEffects();
     },
     toggleRoll() {

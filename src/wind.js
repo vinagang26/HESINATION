@@ -22,7 +22,8 @@ export class Wind {
   }
 
   configure() {
-    const { count, color } = this.tune;
+    const { color } = this.tune;
+    const count = Math.ceil(this.tune.count * this.tune.streakScale);
     this.mesh.material.color.setHex(color);
     if (count === this.tracks?.length) return;
     this.tracks = Array.from({ length: count }, (_, i) => ({
@@ -44,27 +45,38 @@ export class Wind {
     geometry.setAttribute('position', this.positions);
   }
 
-  update(distance, strength) {
-    const { mesh, tune: t, camera, positions, origin } = this;
+  update(distance, strength, overdrive, cockpitCamera) {
+    const { mesh, tune: t, positions, origin } = this;
+    const camera = cockpitCamera ?? this.camera;
+    if (mesh.parent !== camera) camera.add(mesh);
+    if (cockpitCamera) strength *= overdrive;
     mesh.visible = strength > 0 && t.opacity > 0;
     if (!mesh.visible) return;
     mesh.material.opacity = t.opacity * strength;
 
     // Project the road direction into the camera so streaks follow the horizon
     // through changes of FOV, pan and bank. Recycle beyond the screen edges.
-    origin.set(0, 0, -1).applyQuaternion(this.inverse.copy(camera.quaternion).invert());
+    camera.getWorldQuaternion(this.inverse);
+    origin.set(0, 0, -1).applyQuaternion(this.inverse.invert());
     origin.divideScalar(-origin.z);
     const h = Math.tan(MathUtils.degToRad(camera.fov / 2));
     const w = h * camera.aspect;
-    for (let i = 0; i < this.tracks.length; i++) {
+    const scale = MathUtils.lerp(1, t.streakScale, overdrive);
+    const count = Math.round(t.count * scale);
+    mesh.geometry.setDrawRange(0, count * 3);
+    for (let i = 0; i < count; i++) {
       const track = this.tracks[i];
       const phase = (distance / t.cycleMetres + track.offset) % 1;
-      const r = MathUtils.lerp(t.innerEdge, t.outerEdge, phase * phase);
-      const length = t.length * 2 * phase;
+      // Constrain both endpoints even when the driver looks into a turn.
+      const offset = track.side * origin.x / w;
+      const inner = cockpitCamera ? 1 - 2 * t.cockpitEdge - offset : t.innerEdge;
+      const r = MathUtils.lerp(inner, t.outerEdge + t.length * 2 * (scale - 1), phase * phase);
+      const length = t.length * 2 * phase * scale;
+      const tail = cockpitCamera ? Math.max(inner, r - length) : r - length;
       const halfWidth = t.width * h * phase;
       const x = track.side * w;
       const y = track.slope * t.spread * h;
-      positions.setXYZ(i * 3, origin.x + x * (r - length), origin.y + y * (r - length), -1);
+      positions.setXYZ(i * 3, origin.x + x * tail, origin.y + y * tail, -1);
       positions.setXYZ(i * 3 + 1, origin.x + x * r, origin.y + y * r - halfWidth, -1);
       positions.setXYZ(i * 3 + 2, origin.x + x * r, origin.y + y * r + halfWidth, -1);
     }

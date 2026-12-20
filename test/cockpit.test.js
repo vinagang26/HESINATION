@@ -264,7 +264,7 @@ test('look eases in, clamps and recentres, head lags acceleration and braking', 
   assert.ok(Math.abs(seat.look) < 1e-6);
 });
 
-test('cockpit scales speed, kick, wind and pass pulse independently of the FOV slider', () => {
+test('cockpit scales speed, wind and pass pulse independently of the FOV slider', () => {
   const drive = rollingDrive();
   const chase = new Chase(camera, { ...wind });
   const seat = new Cockpit(cockpit, new Group());
@@ -278,17 +278,17 @@ test('cockpit scales speed, kick, wind and pass pulse independently of the FOV s
   const car = { x: drive.x + (rules.playerWidth + types[0].width) / 2 + .1, type: types[0], ahead: -.1 };
   chase.update(dt, drive, [car]);
   seat.pose(chase);
-  assert.ok(cam.fov > 65 + 12 + cockpit.speedFovScale * (camera.fovAtSpeed - camera.fov) * chase.speedFactor);
+  assert.ok(cam.fov > 77 && cam.fov < cockpit.maxFov);
   assert.ok(chase.passPulse > 0 && cam.position.y > 0);
   assert.notEqual(cam.position.x, 0);
   chase.wind.shake = 0;
   chase.update(10, drive);
   seat.pose(chase);
   assert.equal(cam.position.length(), 0);
-  assert.ok(Math.abs(cam.fov - (77 + cockpit.speedFovScale * (camera.fovAtSpeed - camera.fov))) < 1e-6);
+  assert.equal(cam.fov, cockpit.maxFov);
   chase.setFovOffset(-10);
   seat.pose(chase);
-  assert.ok(Math.abs(cam.fov - (55 + cockpit.speedFovScale * (camera.fovAtSpeed - camera.fov))) < 1e-6);
+  assert.ok(Math.abs(cam.fov - (cockpit.fovAtSpeed - 10)) < 1e-6);
 });
 
 test('cockpit retirement keeps visible NPCs at both road edges and clears them outside the frustum', async () => {

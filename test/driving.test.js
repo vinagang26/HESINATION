@@ -223,7 +223,7 @@ test('manual pitch tracks RPM through upshift, blip and limiter, with one clunk 
   const audio = Object.assign(Object.create(DriveSound.prototype), {
     tune: sound, ctx: { currentTime: 0 }, playEffect: kind => events.push(kind),
     note: { frequency: param() }, rumble: { frequency: param() }, tone: { frequency: param() },
-    lowpass: { frequency: param() }, engine: { gain: param() }, air: { gain: param() },
+    lowpass: { frequency: param() }, engine: { gain: param() }, air: { gain: param() }, windBass: { gain: param() },
   });
   const car = rollingDrive();
   function tick() {

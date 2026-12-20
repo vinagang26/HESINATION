@@ -83,6 +83,9 @@ export class DriveSound {
     this.highpass = new BiquadFilterNode(ctx, { type: 'highpass' });
     this.lowpass = new BiquadFilterNode(ctx, { type: 'lowpass' });
     this.air = gain();
+    this.windBass = gain();
+    this.bassFilter = new BiquadFilterNode(ctx, { type: 'bandpass' });
+    this.bassFilter.connect(this.windBass).connect(this.master);
     this.highpass.connect(this.lowpass).connect(this.air).connect(this.master);
     this.configure();
     this.flutter.start();
@@ -101,6 +104,7 @@ export class DriveSound {
     this.rumble.Q.value = t.rumbleQ;
     this.texture.gain.value = t.rumbleLevel;
     this.highpass.frequency.value = t.windLowHz;
+    this.bassFilter.frequency.value = t.windBassHz;
 
     const frames = Math.round(ctx.sampleRate * t.noiseSeconds);
     if (this.noise?.buffer.length === frames) return;
@@ -113,7 +117,33 @@ export class DriveSound {
     this.noise = new AudioBufferSourceNode(ctx, { buffer, loop: true });
     this.noise.connect(this.rumble);
     this.noise.connect(this.highpass);
+    this.noise.connect(this.bassFilter);
     this.noise.start();
+  }
+
+  playPunch(scale) {
+    const { ctx, tune: { punch: t } } = this;
+    if (!ctx || !scale || this.muted || this.crashed || this.paused || document.hidden) return;
+    const now = ctx.currentTime;
+    const envelope = (level, attack, duration) => {
+      const gain = new GainNode(ctx, { gain: 0 });
+      gain.gain.setValueAtTime(0, now);
+      gain.gain.linearRampToValueAtTime(scale * level, now + attack);
+      gain.gain.linearRampToValueAtTime(0, now + duration);
+      gain.connect(this.sfx);
+      return gain;
+    };
+    const thump = new OscillatorNode(ctx);
+    thump.frequency.setValueAtTime(t.thumpHz, now);
+    thump.frequency.exponentialRampToValueAtTime(t.endHz, now + t.thumpTime);
+    thump.connect(envelope(t.thumpLevel, t.thumpAttack, t.thumpTime));
+    thump.start(now);
+    thump.stop(now + t.thumpTime);
+
+    const air = new AudioBufferSourceNode(ctx, { buffer: this.noise.buffer });
+    const low = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: t.swellHz });
+    air.connect(low).connect(envelope(t.swellLevel, t.swellAttack, t.swellTime));
+    air.start(now, 0, t.swellTime);
   }
 
   playEffect(kind) {
@@ -175,7 +205,7 @@ export class DriveSound {
     return { rpm, gain: 1 - t.shiftDrop * shift };
   }
 
-  update(dt, drive) {
+  update(dt, drive, overdrive = 0) {
     const { ctx, tune: t } = this;
     if (!ctx || this.crashed) return;
     const { manual } = drive;
@@ -203,7 +233,9 @@ export class DriveSound {
     smooth(this.tone.frequency, t.idleCutoffHz + t.revCutoffHz * revs + t.throttleCutoffHz * drive.throttle);
     const level = t.idleLevel + t.revLevel * revs + t.throttleLevel * drive.throttle;
     smooth(this.engine.gain, level * gain, manual ? m.cutTime : t.levelTime);
-    smooth(this.lowpass.frequency, t.windCutoffHz + speed * (t.windTopHz - t.windCutoffHz));
-    smooth(this.air.gain, t.windLevel * speed ** t.windCurve);
+    smooth(this.lowpass.frequency, t.windCutoffHz + speed * (t.windTopHz - t.windCutoffHz)
+      + overdrive * t.windExtraHz);
+    smooth(this.air.gain, t.windLevel * speed ** t.windCurve * (1 + overdrive * t.windBoost));
+    smooth(this.windBass.gain, overdrive * t.windBassLevel);
   }
 }

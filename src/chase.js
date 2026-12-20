@@ -1,3 +1,4 @@
+import { HighSpeed } from './highSpeed.js';
 import { responseKmh } from './drive.js';
 import { flowKmh, rules, traffic } from './config.js';
 import { MathUtils, PerspectiveCamera } from 'three';
@@ -27,6 +28,7 @@ export class Chase {
     this.reset();
   }
 
+  highSpeed = new HighSpeed();
   fovOffset = 0;
   rollScale = 1;
 
@@ -35,16 +37,21 @@ export class Chase {
     this.camera.rotation.z = MathUtils.degToRad(this.roll * this.tune.roll.chaseDeg * scale);
   }
 
+  speedFov(view) {
+    return MathUtils.lerp(view.fov, view.fovAtSpeed, this.fovSpeed ** view.fovExponent);
+  }
+
   setFovOffset(offset) {
     this.fovOffset = offset;
-    this.camera.fov = this.dynamicFov + offset;
+    this.camera.fov = Math.min(this.tune.maxFov, this.dynamicFov + offset);
     this.camera.updateProjectionMatrix();
   }
 
   reset() {
+    this.highSpeed.reset();
     this.dynamicFov = this.tune.fov;
     this.x = this.roll = this.pan = this.speedFactor = this.phase = 0;
-    this.lastSpeed = this.kick = this.baseline = this.braking = this.surge = 0;
+    this.fovSpeed = this.surge = 0;
     this.passPulse = 0;
     this.kicked = new WeakSet();
   }
@@ -69,23 +76,21 @@ export class Chase {
     const easingOut = Math.abs(target) < Math.abs(this.roll) && target * this.roll >= 0;
     this.roll = follow(this.roll, target, easingOut ? t.roll.returnTime : t.roll.leanTime);
 
-    // The fast envelope jumps ahead of the slow one on a burst of acceleration.
-    // Their difference fades away even while the driver holds the throttle.
-    const acceleration = dt > 0 ? (drive.speed - this.lastSpeed) / dt : 0;
-    this.lastSpeed = drive.speed;
-    const push = MathUtils.smoothstep(acceleration, t.kickStart, t.kickFull);
-    this.kick = follow(this.kick, push, t.kickAttack);
-    this.baseline = follow(this.baseline, push, t.kickDecay);
-    const kick = Math.max(0, this.kick - this.baseline);
+    // Use actual speed for both lenses. The existing mount and wind curves stay independent.
+    this.fovSpeed = follow(this.fovSpeed, MathUtils.clamp(kmh / drive.tune.topSpeedKmh, 0, 1), t.fovTime);
     const brake = drive.brake * MathUtils.smoothstep(kmh, 0, t.brakeFadeKmh);
-    this.braking = follow(this.braking, brake, t.surgeTime);
     this.surge = follow(this.surge, drive.throttle * t.throttleBack - brake * t.brakeIn, t.surgeTime);
 
     this.windStrength = MathUtils.smoothstep(response, wind.startKmh, top);
     this.phase += dt * wind.shakeHz * Math.PI * 2;
     const amplitude = this.windStrength * wind.shake;
-    const dx = amplitude * vibration(this.phase, wind.shakeX);
-    const dy = amplitude * vibration(this.phase, wind.shakeY);
+    const { overdrive } = this.highSpeed;
+    const shake = waves => amplitude * (
+      (1 - wind.shakeReduction * overdrive) * vibration(this.phase, waves)
+      + wind.fineAmplitude * overdrive * vibration(this.phase * wind.fineFrequency, waves)
+    );
+    const dx = shake(wind.shakeX);
+    const dy = shake(wind.shakeY);
 
     // Sample the exact crossing within this physics step, even with audio muted.
     this.passPulse = follow(this.passPulse, 0, t.passDecay);
@@ -105,15 +110,13 @@ export class Chase {
       }
     }
 
-    const base = MathUtils.lerp(t.fov, t.fovAtSpeed, this.speedFactor);
     cam.far = t.far;
-    this.dynamicFov = Math.max(t.fov, base + t.kickFov * kick - t.brakeFov * this.braking);
-    cam.fov = this.dynamicFov + this.fovOffset;
-    cam.updateProjectionMatrix();
+    this.dynamicFov = this.speedFov(t) + this.highSpeed.chaseFov;
+    this.setFovOffset(this.fovOffset);
     cam.position.set(
       this.x + dx,
       t.height + t.rise * this.speedFactor + dy + this.passPulse * wind.shake * t.passKick,
-      t.distance + t.pullBack * this.speedFactor + this.surge
+      t.distance + t.pullBack * this.speedFactor + this.surge + this.highSpeed.back
     );
     cam.rotation.set(
       -MathUtils.degToRad(t.tiltDeg),

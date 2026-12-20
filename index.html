@@ -40,6 +40,7 @@
   <body>
     <div id="launch" hidden>Double-click play.command in the Hesination folder to start the game.</div>
     <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer. In Manual, E to shift up and Q to shift down. C to switch cameras, U to hide or show the HUD, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to restart after a crash."></canvas>
+    <div id="vignette" aria-hidden="true"></div>
     <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
     <section id="hud" hidden aria-label="Drive">
       <div class="telemetry">
@@ -47,12 +48,14 @@
         <div id="pattern" hidden></div>
         <div id="debug" hidden>
           <div id="stats"></div>
+          <div id="speed-guide"></div>
           <div class="hints"><span id="subtract-score"></span><span id="add-score"></span></div>
           <div class="hints">
             <span>L Routes</span><span>P Pattern</span><span>F FPS</span><span>K Wheel axis</span>
           </div>
           <div class="hints">
             <span id="blur-guide">5 Blur</span><span id="roll-guide">6 Roll</span>
+            <span id="high-speed-guide">7 High-speed effect</span><span>8 Replay punch</span>
           </div>
           <div class="hints">
             <span data-mode="auto">0 Auto</span>
@@ -95,14 +98,12 @@
           <label for="fov">Chase FOV offset</label>
           <output for="fov" id="degrees"></output>
           <input type="range" id="fov" min="-15" max="15" value="0">
-          <fieldset class="driving">
-            <legend>Motion blur</legend>
-            <div class="caps">
-              <label><input type="radio" name="motionBlur" value="off">Off</label>
-              <label><input type="radio" name="motionBlur" value="low">Low</label>
-              <label><input type="radio" name="motionBlur" value="high">High</label>
-            </div>
-          </fieldset>
+          <label for="motionBlur">Motion blur</label>
+          <output for="motionBlur" id="blur-percent"></output>
+          <input type="range" id="motionBlur" name="motionBlur" min="0" max="100">
+          <label for="highSpeed">High-speed effect</label>
+          <output for="highSpeed" id="high-speed-percent"></output>
+          <input type="range" id="highSpeed" name="highSpeed" min="0" max="100">
           <fieldset class="driving">
             <legend>Roadside</legend>
             <div class="caps">
