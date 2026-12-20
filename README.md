@@ -150,7 +150,14 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - The base vertical FOV widens from 55° to 78° at 325 km/h. Tune the acceleration and braking response with `kickFov`, `brakeFov`, `throttleBack` and `brakeIn`.
 - `camera.blur.maxHeight` caps smear as a share of screen height. The default is 144 pixels at 1080p.
 - `camera.highSpeed` controls the punch, overdrive and rearming. `camera.maxFov` limits both views after all offsets.
-- `wind.startKmh` controls the onset of shake and air streaks. `wind.count` controls their density.
+- `wind.startKmh` sets when chase streaks appear. Cockpit streaks fade in from
+  200 km/h and the monochrome vignette from 220 km/h. Both reach full strength
+  at 325 km/h independently of overdrive. Tune `wind.cockpitStreaks` and `camera.vignette`.
+- `wind.shakeCurve` and `wind.fineCurve` pair speed in km/h with vibration strength.
+  `wind.fineAmplitude` sets the maximum travel of the 22 Hz vibration relative to `wind.shake`.
+- `camera.blur.trafficStrength` keeps vehicle blur at 30% of the normal length.
+  The mask extends one metre past each outer lane line and covers heights above
+  0.25 m and below 6 m to exclude the road, guardrails and overhead lamps.
 - `sound.master` controls total volume. `sound.windLevel` and `sound.windCurve` shape the rush of air.
 - `sound.manual` controls the clunk, grind, exhaust pops and engine response to actual RPM
   and ignition cuts. Auto keeps its own simulated gear and RPM sound.

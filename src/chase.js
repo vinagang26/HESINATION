@@ -1,4 +1,5 @@
 import { HighSpeed } from './highSpeed.js';
+import { vibrationLevel } from './speedCues.js';
 import { responseKmh } from './drive.js';
 import { flowKmh, rules, traffic } from './config.js';
 import { MathUtils, PerspectiveCamera } from 'three';
@@ -50,7 +51,7 @@ export class Chase {
   reset() {
     this.highSpeed.reset();
     this.dynamicFov = this.tune.fov;
-    this.x = this.roll = this.pan = this.speedFactor = this.phase = 0;
+    this.x = this.roll = this.pan = this.speedFactor = this.phase = this.finePhase = 0;
     this.fovSpeed = this.surge = 0;
     this.passPulse = 0;
     this.kicked = new WeakSet();
@@ -83,14 +84,11 @@ export class Chase {
 
     this.windStrength = MathUtils.smoothstep(response, wind.startKmh, top);
     this.phase += dt * wind.shakeHz * Math.PI * 2;
-    const amplitude = this.windStrength * wind.shake;
-    const { overdrive } = this.highSpeed;
-    const shake = waves => amplitude * (
-      (1 - wind.shakeReduction * overdrive) * vibration(this.phase, waves)
-      + wind.fineAmplitude * overdrive * vibration(this.phase * wind.fineFrequency, waves)
-    );
-    const dx = shake(wind.shakeX);
-    const dy = shake(wind.shakeY);
+    this.finePhase += dt * wind.fineHz * Math.PI * 2;
+    const base = wind.shake * vibrationLevel(kmh, wind.shakeCurve);
+    const fine = wind.shake * wind.fineAmplitude * vibrationLevel(kmh, wind.fineCurve);
+    const dx = base * vibration(this.phase, wind.shakeX) + fine * Math.cos(this.finePhase);
+    const dy = base * vibration(this.phase, wind.shakeY) + fine * Math.sin(this.finePhase);
 
     // Sample the exact crossing within this physics step, even with audio muted.
     this.passPulse = follow(this.passPulse, 0, t.passDecay);

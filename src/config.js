@@ -112,8 +112,12 @@ export const camera = {
     cockpitRampFov: 6,  // Extra cockpit degrees from the speed ramp at the limiter.
     overdriveBack: 0.5, // Metres of chase pullback to keep after the punch.
     overdriveBlur: 0.25, // Extra fraction of blur at full overdrive.
-    vignette: 0.15,     // Fraction of edge brightness removed at full overdrive.
-    vignetteStart: 0.52, // Fraction of the distance to the edge that stays clear.
+  },
+  vignette: {
+    startKmh: 220,      // Start darkening the edges above this speed.
+    fullKmh: handling.topSpeedKmh, // Reach maximum darkness at the limiter.
+    opacity: 0.18,      // Remove up to 18% of edge brightness.
+    clear: 0.52,        // Keep this fraction of the distance to the edge clear.
   },
   blur: {
     percent: 60,         // Default motion blur slider position.
@@ -128,8 +132,12 @@ export const camera = {
     antialiasSamples: 2, // Smooth distant road edges before blurring.
     maxHeight: 144 / 1080, // Longest smear as a fraction of screen height.
     samples: 16,         // Jittered samples along each smear.
-    sharpRadius: 0.24,   // Keep this fraction of the distance to the screen edge clear.
-    edgeRadius: 0.88,    // Reach full blur this far from the centre.
+    sharpRadius: 0.24,   // Keep the centre clear out to this fraction of half the screen height.
+    edgeRadius: 0.88,    // Reach full blur at this fraction of half the screen height.
+    trafficStrength: 0.30, // Keep this fraction of the normal smear on vehicles.
+    trafficMinHeight: 0.25, // Leave the road and the bottom of the tyres at full blur below this height in metres.
+    trafficMaxHeight: 6, // Keep lamps over the lanes at full blur above this height in metres.
+    trafficMargin: 1,    // Extend the vehicle mask this many metres beyond each outer lane line.
     nearMetres: 10,      // Nearby objects get the full effect up to this distance.
     farMetres: 52,       // Fade out the effect completely at this distance.
   },
@@ -200,6 +208,8 @@ export const cockpit = {
   fovExponent: 2.45,   // Keep at least three degrees of widening from 300 to 325 km/h.
   maxFov: 90,          // Limit the cockpit angle in degrees after all effects and offsets.
   shake: 0.22,         // Fraction of wind shake and close-pass movement, zero disables both.
+  shakeLateral: 0.05,  // Keep only this fraction of side-to-side vibration in the cockpit.
+  shakeRoll: 10,       // Degrees of roll per metre of shake before reducing sideways motion.
   movement: 0.018,     // Maximum head movement per axis in metres under braking or cornering.
   movementTime: 0.12,  // Seconds for the head to respond to changes in acceleration.
   lookLimit: 10,       // Maximum head turn in degrees to either side of the car.
@@ -209,13 +219,29 @@ export const cockpit = {
 };
 
 export const wind = {
-  startKmh: 180,         // streaks and shake fade in above this speed
-  shake: 0.014,          // peak camera offset in metres at top speed
+  startKmh: 180,         // Chase streaks fade in above this speed.
+  cockpitStreaks: {
+    startKmh: 200,       // Start fading in the windscreen streaks above this speed.
+    fullKmh: handling.topSpeedKmh, // Reach full brightness, length and count at the limiter.
+  },
+  shake: 0.014,          // Metres of camera travel at unit amplitude, zero disables shake.
   shakeHz: 11,           // Base vibration frequency in hertz.
-  shakeReduction: 0.40,  // Fraction of the original shake removed at full overdrive.
-  fineFrequency: 2,      // Frequency multiplier for the finer vibration.
-  fineAmplitude: 0.25,   // Fine vibration as a fraction of the original shake.
-  streakScale: 1.6,      // Multiply streak length and count at full overdrive.
+  shakeCurve: [
+    [180, 0],            // Start base vibration above 180 km/h.
+    [220, 0.08],         // Use 8% of full travel at 220 km/h.
+    [260, 0.22],         // Use 22% at 260 km/h.
+    [280, 0.33],         // Use 33% at 280 km/h.
+    [300, 0.48],         // Use 48% at 300 km/h.
+    [handling.topSpeedKmh, 0.65], // Peak at 65% at the limiter.
+  ],
+  fineHz: 22,            // Frequency of the finer vibration in hertz.
+  fineAmplitude: 0.25,   // Maximum fine vibration as a fraction of full travel.
+  fineCurve: [
+    [280, 0],            // Start fine vibration above 280 km/h.
+    [300, 0.35],         // Use 35% of the fine vibration at 300 km/h.
+    [handling.topSpeedKmh, 1], // Reach full fine vibration at the limiter.
+  ],
+  streakScale: 1.6,      // Multiply streak length and count at peak strength.
   cockpitEdge: 0.25,     // Restrict streaks to this fraction of each side of the windscreen.
   // A pair of overlaid waves per axis. Set shake to 0 to disable both.
   shakeX: [0.61, 1, 1.73],  // first wave weight, frequency ratios

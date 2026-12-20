@@ -2,6 +2,8 @@ import {
   DepthTexture, Group, HalfFloatType, MathUtils, Matrix4, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget,
 } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { laneCount } from './config.js';
+import { laneWidth } from './highway.js';
 
 const WORLD = 1;
 
@@ -24,14 +26,15 @@ const fragmentShader = /* glsl */ `
   varying vec2 vUv;
   uniform sampler2D image, depths;
   uniform mat4 clipToWorld, worldToPrevious;
-  uniform vec2 resolution, radii, distances;
+  uniform vec2 resolution, radii, distances, trafficHeights;
   uniform vec3 eye;
-  uniform float exposure, maxPixels;
+  uniform float exposure, maxPixels, trafficHalfWidth, trafficStrength;
   uniform int samples;
 
   vec3 blur(float depth) {
     vec2 ndc = vUv * 2.0 - 1.0;
-    float edge = smoothstep(radii.x, radii.y, length(ndc));
+    float radius = length(ndc * resolution / resolution.y);
+    float edge = smoothstep(radii.x, radii.y, radius);
     if (edge == 0.0 || depth >= 1.0) return texture2D(image, vUv).rgb;
 
     vec4 world = clipToWorld * vec4(ndc, depth * 2.0 - 1.0, 1.0);
@@ -43,6 +46,10 @@ const fragmentShader = /* glsl */ `
     vec2 velocity = (ndc - previous.xy / previous.w) * 0.5 * resolution;
     float pixels = length(velocity);
     float span = min(maxPixels, pixels * exposure * edge * nearWeight);
+    // The road lies at y = 0. Scale after the cap so even the fastest cars stay readable.
+    if (world.y > trafficHeights.x && world.y < trafficHeights.y && abs(world.x) <= trafficHalfWidth) {
+      span *= trafficStrength;
+    }
     if (span < 1.0) return texture2D(image, vUv).rgb;
     // Shift the sampling window inward at the border instead of repeating the last texel.
     vec2 path = velocity / pixels / resolution * span;
@@ -78,6 +85,7 @@ function createPass(samples) {
     clipToWorld: { value: new Matrix4() }, worldToPrevious: { value: new Matrix4() },
     eye: { value: new Vector3() }, resolution: { value: new Vector2() },
     radii: { value: new Vector2() }, distances: { value: new Vector2() },
+    trafficHeights: { value: new Vector2() }, trafficHalfWidth: { value: 0 }, trafficStrength: { value: 0 },
     exposure: { value: 0 }, maxPixels: { value: 0 }, samples: { value: 0 },
   };
   const quad = new FullScreenQuad(new ShaderMaterial({
@@ -143,6 +151,10 @@ export class MotionBlur {
       u.samples.value = tune.samples;
       u.radii.value.set(tune.sharpRadius, tune.edgeRadius);
       u.distances.value.set(tune.nearMetres, tune.farMetres);
+      // Measure from the outer lane lines, leaving the rails beyond the mask.
+      u.trafficHalfWidth.value = laneCount * laneWidth / 2 + tune.trafficMargin;
+      u.trafficHeights.value.set(tune.trafficMinHeight, tune.trafficMaxHeight);
+      u.trafficStrength.value = tune.trafficStrength;
 
       const background = scene.background;
       const mask = camera.layers.mask;

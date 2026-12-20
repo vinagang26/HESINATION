@@ -7,6 +7,7 @@ import { camera, cockpit, wind } from '../src/config.js';
 import { HighSpeed } from '../src/highSpeed.js';
 import { MotionBlur } from '../src/motionBlur.js';
 import { rollingDrive } from '../src/path.js';
+import { easeInSpeed, vibrationLevel } from '../src/speedCues.js';
 import { Wind } from '../src/wind.js';
 
 const dt = 1 / 120;
@@ -139,7 +140,61 @@ test('base speed effects and both views continue changing between 300 and 325', 
   for (const key in start) assert.ok(end[key] > start[key], key);
 });
 
-test('overdrive increases the streak count and keeps cockpit triangles in the outer quarters', () => {
+test('speed cues build independently of overdrive and clamp outside their ranges', () => {
+  // Speed, cockpit streak strength, vignette opacity, base shake and fine shake.
+  for (const [kmh, streaks, opacity, base, fine] of [
+    [180, 0, 0, 0, 0],
+    [200, 0, 0, 0.04, 0],
+    [220, 0.0256, 0, 0.08, 0],
+    [250, 0.16, 0.014693878, 0.198125, 0],
+    [260, 0.2304, 0.026122449, 0.22, 0],
+    [280, 0.4096, 0.058775510, 0.33, 0],
+    [300, 0.64, 0.104489796, 0.48, 0.35],
+    [325, 1, 0.18, 0.65, 1],
+    [350, 1, 0.18, 0.65, 1],
+  ]) {
+    close(easeInSpeed(kmh, wind.cockpitStreaks), streaks);
+    close(easeInSpeed(kmh, camera.vignette) * camera.vignette.opacity, opacity);
+    close(vibrationLevel(kmh, wind.shakeCurve), base);
+    close(vibrationLevel(kmh, wind.fineCurve), fine);
+  }
+});
+
+test('cockpit shake stays mostly vertical and the shake setting controls both frequencies and roll', () => {
+  const car = rollingDrive();
+  for (const kmh of [250, 325]) {
+    car.speed = kmh / 3.6;
+    const chase = new Chase(camera, wind);
+    const seat = new Cockpit({ ...cockpit }, new Group());
+    let horizontal = 0, vertical = 0, roll = 0;
+    for (let i = 0; i < 120; i++) {
+      chase.update(dt, car);
+      seat.pose(chase);
+      const cam = seat.camera;
+      horizontal += cam.position.x ** 2;
+      vertical += cam.position.y ** 2;
+      roll += cam.rotation.z ** 2;
+    }
+    assert.ok(horizontal > 0 && horizontal < vertical * 0.01);
+    assert.ok(roll > 0 && Math.sqrt(roll / 120) < MathUtils.degToRad(0.05));
+    seat.tune.shake = 0;
+    seat.pose(chase);
+    assert.equal(seat.camera.position.length(), 0);
+    assert.equal(seat.camera.rotation.z, 0);
+  }
+});
+
+test('fine vibration runs at 22 Hz even with overdrive off', () => {
+  const car = Object.assign(rollingDrive(), { speed: 300 / 3.6 });
+  const chase = new Chase(camera, { ...wind, shakeCurve: [[0, 0], [325, 0]] });
+  for (let i = 1; i <= 120; i++) {
+    chase.update(dt, car);
+    const dy = chase.camera.position.y - camera.height - camera.rise * chase.speedFactor;
+    close(dy, wind.shake * wind.fineAmplitude * 0.35 * Math.sin(2 * Math.PI * 22 * i * dt));
+  }
+});
+
+test('cockpit triangles stay in the outer quarters and build even at zero overdrive', () => {
   const chase = new Chase(camera, wind);
   const seat = new Cockpit(cockpit, new Group());
   const streaks = new Wind(chase.camera, wind);
@@ -149,13 +204,21 @@ test('overdrive increases the streak count and keeps cockpit triangles in the ou
   for (const side of [-1, 1]) {
     seat.look = side * cockpit.lookLimit;
     seat.pose(chase);
-    streaks.update(10, 1, 1, seat.camera);
+    streaks.update(10, 1, 0, seat.camera);
     const count = streaks.mesh.geometry.drawRange.count;
     assert.equal(count, 3 * Math.round(1.6 * wind.count));
     const halfWidth = Math.tan(MathUtils.degToRad(seat.camera.fov / 2)) * seat.camera.aspect;
     for (let i = 0; i < count; i++) assert.ok(Math.abs(streaks.positions.getX(i) / halfWidth) >= 0.5 - 1e-6);
   }
-  streaks.update(10, 1, 0, seat.camera);
+  const strength = easeInSpeed(250, wind.cockpitStreaks);
+  streaks.update(10, strength, 0, seat.camera);
+  assert.equal(streaks.mesh.visible, true);
+  close(streaks.mesh.material.opacity, wind.opacity * 0.16);
+  const count = streaks.mesh.geometry.drawRange.count;
+  streaks.update(10, strength, 1, seat.camera);
+  assert.equal(streaks.mesh.geometry.drawRange.count, count);
+  close(streaks.mesh.material.opacity, wind.opacity * 0.16);
+  streaks.update(10, 0, 1, seat.camera);
   assert.equal(streaks.mesh.visible, false);
 });
 

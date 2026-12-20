@@ -4,6 +4,7 @@ import { Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { blurWorld, MotionBlur } from './motionBlur.js';
 import { Wind } from './wind.js';
+import { easeInSpeed } from './speedCues.js';
 import { handling, camera, cockpit, wind, sound, rules, scoring, traffic, lights, laneCount, cluster } from './config.js';
 import { Cockpit } from './cockpit.js';
 import { Chase } from './chase.js';
@@ -30,7 +31,7 @@ async function start() {
   const speedGuide = document.getElementById('speed-guide');
   const vignette = document.getElementById('vignette');
   function configureVignette() {
-    vignette.style.setProperty('--clear', camera.highSpeed.vignetteStart * 100 + '%');
+    vignette.style.setProperty('--clear', camera.vignette.clear * 100 + '%');
   }
   configureVignette();
   scene.add(chase.camera);
@@ -244,8 +245,10 @@ async function start() {
       preview.pose(chase);
     } else if (inside) seat.pose(chase);
     const view = inside ? seat.camera : chase.camera;
-    streaks.update(drive.distance, chase.windStrength, highSpeed.overdrive, inside ? view : null);
-    vignette.style.opacity = highSpeed.overdrive * camera.highSpeed.vignette;
+    const kmh = drive.speed * 3.6;
+    const strength = inside ? easeInSpeed(kmh, wind.cockpitStreaks) : chase.windStrength;
+    streaks.update(drive.distance, strength, highSpeed.overdrive, inside ? view : null);
+    vignette.style.opacity = camera.vignette.opacity * easeInSpeed(kmh, camera.vignette);
     if (!debug.hidden) {
       speedGuide.textContent = `${(drive.speed * 3.6).toFixed(1)} km/h · Overdrive ${highSpeed.overdrive.toFixed(2)}`;
     }

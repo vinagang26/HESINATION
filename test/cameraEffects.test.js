@@ -10,7 +10,8 @@ import { rollingDrive } from '../src/path.js';
 const dt = 1 / 120;
 
 test('both views lean inward, scale together and ease back without changing FOV or aim', () => {
-  const chase = new Chase(camera, wind);
+  // Isolate steering lean from the independent vibration roll.
+  const chase = new Chase(camera, { ...wind, shake: 0 });
   const seat = new Cockpit(cockpit, new Group());
   const drive = Object.assign(rollingDrive(), { turn: 1, speed: 0 });
   const step = () => {
@@ -96,6 +97,10 @@ test('reprojection uses road travel across a wrap, a moving eye and the last ren
   assert.deepEqual(draws, [[true, true, true], [false, true, true], 'fullscreen', [true, false, true]]);
   assert.ok(sun.shadow.camera.layers.test(car.layers) && sun.shadow.camera.layers.test(rail.layers));
   const u = blur.pass.uniforms;
+  assert.deepEqual(u.radii.value.toArray(), [0.24, 0.88]);
+  assert.deepEqual(u.trafficHeights.value.toArray(), [0.25, 6]);
+  assert.equal(u.trafficHalfWidth.value, 8.7);
+  assert.equal(u.trafficStrength.value, 0.30);
   assert.equal(u.samples.value, 16);
   assert.equal(u.maxPixels.value, 128);
   const point = new Vector3(2, 1, -8).project(view).applyMatrix4(u.clipToWorld.value);

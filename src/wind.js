@@ -49,7 +49,6 @@ export class Wind {
     const { mesh, tune: t, positions, origin } = this;
     const camera = cockpitCamera ?? this.camera;
     if (mesh.parent !== camera) camera.add(mesh);
-    if (cockpitCamera) strength *= overdrive;
     mesh.visible = strength > 0 && t.opacity > 0;
     if (!mesh.visible) return;
     mesh.material.opacity = t.opacity * strength;
@@ -61,7 +60,7 @@ export class Wind {
     origin.divideScalar(-origin.z);
     const h = Math.tan(MathUtils.degToRad(camera.fov / 2));
     const w = h * camera.aspect;
-    const scale = MathUtils.lerp(1, t.streakScale, overdrive);
+    const scale = MathUtils.lerp(1, t.streakScale, cockpitCamera ? strength : overdrive);
     const count = Math.round(t.count * scale);
     mesh.geometry.setDrawRange(0, count * 3);
     for (let i = 0; i < count; i++) {
