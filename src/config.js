@@ -89,28 +89,37 @@ export const camera = {
   },
   maxFov: 98,            // Limit the chase angle in degrees after all effects and offsets.
   highSpeed: {
-    percent: 100,       // Default strength of the punch and overdrive.
-    startKmh: 300,      // Trigger on the way up and begin the overdrive curve here.
+    percent: 100,       // Default strength of all high-speed effects.
+    startKmh: 300,      // Start of the overdrive curve in km/h.
     fullKmh: handling.topSpeedKmh, // Reach full overdrive at the limiter.
-    releaseKmh: 298,    // Leave high speed mode only after dropping this far.
-    rearmKmh: 290,      // Stay below this speed to earn another punch.
-    rearmTime: 1.5,     // Continuous seconds below the rearm speed.
-    attack: 0.62,       // Seconds to ease into the wider view and camera movement.
-    cockpitAttack: 0.54, // Seconds to reach the stronger cockpit punch.
-    duration: 1.15,     // Seconds for the chase mount and low-speed preview to settle.
-    rampKmh: 275,       // Begin the extra widening here in both views.
-    rampExponent: 1.2,  // Lower values spread more widening across the early part of the ramp.
-    fovReleaseKmh: 290, // Fade the held angle from full at 300 to zero at this speed.
-    chaseFov: 2.5,        // Extra chase degrees held after reaching the peak.
-    cockpitFov: 2,      // Extra cockpit degrees held after reaching the peak.
-    chaseBack: 0.75,     // Metres to throw the chase camera back at the peak.
-    eyeBack: 0.055,     // Metres the driver stays back above 300 km/h.
-    pitchUp: 0.9,       // Degrees the driver looks up while holding the punch.
-    punchBlur: 0.18,    // Extra fraction of blur during the punch.
-    blurTime: 0.88,      // Seconds the burst of extra blur lasts.
+    kneeStart: 290,     // Begin widening the view and adding blur in km/h.
+    kneeEnd: 318,       // Reach the full knee effect in km/h.
+    chaseFov: 2.5,      // Extra chase degrees at the top of the knee.
+    cockpitFov: 2,      // Extra cockpit degrees at the top of the knee.
+    chaseBack: 0.7,     // Metres of chase pullback from the knee.
+    eyeBack: 0.02,      // Metres the eye moves back from the knee.
+    pitchUp: 0.3,       // Degrees the eye pitches up from the knee.
+    kneeBlur: 0.2,      // Extra blur fraction at the top of the knee.
+    accelStart: 150,    // Begin feeling acceleration in km/h.
+    accelEnd: 300,      // Apply full acceleration weighting in km/h.
+    accelTime: 0.4,     // Seconds to smooth positive acceleration.
+    fullAccel: 2,       // Positive acceleration in m/s² for maximum response.
+    accelFov: 1.5,      // Maximum extra chase degrees under acceleration.
+    accelBack: 0.2,     // Maximum extra chase pullback in metres under acceleration.
+    cockpitScale: 0.5,  // Cockpit share of acceleration FOV and pullback.
+    rates: {
+      fov: 10,          // Maximum extra lens change in degrees per second in either view.
+      back: 1.5,        // Maximum chase offset change in metres per second.
+      eyeBack: 0.25,    // Maximum eye offset change in metres per second.
+      pitch: 0.6,       // Maximum eye pitch change in degrees per second.
+      blur: 0.8,        // Maximum blur multiplier change per second.
+      overdrive: 2,     // Maximum overdrive strength change per second.
+    },
+    rampKmh: 275,       // Begin the existing lens ramp in km/h.
+    rampExponent: 1.2,  // Lower values widen the view earlier in the ramp.
     chaseRampFov: 7.5,    // Extra chase degrees from the speed ramp at the limiter.
     cockpitRampFov: 6,  // Extra cockpit degrees from the speed ramp at the limiter.
-    overdriveBack: 0.5, // Metres of chase pullback to keep after the punch.
+    overdriveBack: 0.5, // Metres of chase pullback at full overdrive.
     overdriveBlur: 0.25, // Extra fraction of blur at full overdrive.
   },
   vignette: {
@@ -321,16 +330,13 @@ export const sound = {
   windExtraHz: 2100,     // Raise the wind cutoff by this many hertz at full overdrive.
   windBassHz: 68,        // Centre frequency of the low wind rumble.
   windBassLevel: 0.86,   // Gain of the narrow bass band at full overdrive.
-  punch: {
+  thump: {
+    enabled: false,      // Play a low thump on accelerator press, weighted by the speed knee.
     thumpHz: 105,        // Starting frequency of the low thump.
     endHz: 42,           // Final frequency of the low thump.
     thumpLevel: 0.62,    // Peak thump gain before the SFX slider.
     thumpAttack: 0.024,  // Seconds to reach full thump volume.
     thumpTime: 0.22,     // Total thump length in seconds.
-    swellHz: 360,        // Roll off high frequencies above this point for a low air rumble.
-    swellLevel: 0.78,    // Peak rumble gain before the SFX slider.
-    swellAttack: 0.16,   // Seconds to build the low rush under the thump.
-    swellTime: 0.58,     // Total length of the low rush in seconds.
   },
 };
 

@@ -44,7 +44,7 @@ export class Cockpit {
     this.surge = follow(this.surge, surge, t.movementTime, dt);
   }
 
-  // Reuse chase's fixed-step envelopes and exact crossing impulses. Remove
+  // Reuse chase's smoothed high-speed offsets. Remove
   // its follow position and rise so only the shake reaches the driver's head.
   pose(chase) {
     const { camera: cam, tune: t } = this;
@@ -52,11 +52,11 @@ export class Cockpit {
     const dx = chase.camera.position.x - chase.x;
     const dy = chase.camera.position.y - (base.height + base.rise * chase.speedFactor);
     const shake = chase.wind.shake ? t.shake : 0;
-    const { cockpitPunch, cockpitFov } = chase.highSpeed;
+    const { eyeBack, pitchUp, cockpitFov } = chase.highSpeed;
     const roll = chase.roll * base.roll.cockpitDeg * chase.rollScale + dx * shake * t.shakeRoll;
     cam.position.set(this.side * t.movement + dx * shake * t.shakeLateral, dy * shake,
-      this.surge * t.movement + cockpitPunch * base.highSpeed.eyeBack);
-    cam.rotation.set(MathUtils.degToRad(cockpitPunch * base.highSpeed.pitchUp - t.pitchDeg), -MathUtils.degToRad(this.look),
+      this.surge * t.movement + eyeBack);
+    cam.rotation.set(MathUtils.degToRad(pitchUp - t.pitchDeg), -MathUtils.degToRad(this.look),
       MathUtils.degToRad(roll), 'YXZ');
     cam.fov = Math.min(t.maxFov, chase.speedFov(t) + chase.fovOffset + cockpitFov);
     cam.near = t.near;

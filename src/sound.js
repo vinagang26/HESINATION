@@ -121,29 +121,21 @@ export class DriveSound {
     this.noise.start();
   }
 
-  playPunch(scale) {
-    const { ctx, tune: { punch: t } } = this;
+  playThump(scale) {
+    const { ctx, tune: { thump: t } } = this;
     if (!ctx || !scale || this.muted || this.crashed || this.paused || document.hidden) return;
     const now = ctx.currentTime;
-    const envelope = (level, attack, duration) => {
-      const gain = new GainNode(ctx, { gain: 0 });
-      gain.gain.setValueAtTime(0, now);
-      gain.gain.linearRampToValueAtTime(scale * level, now + attack);
-      gain.gain.linearRampToValueAtTime(0, now + duration);
-      gain.connect(this.sfx);
-      return gain;
-    };
+    const gain = new GainNode(ctx, { gain: 0 });
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(scale * t.thumpLevel, now + t.thumpAttack);
+    gain.gain.linearRampToValueAtTime(0, now + t.thumpTime);
+    gain.connect(this.sfx);
     const thump = new OscillatorNode(ctx);
     thump.frequency.setValueAtTime(t.thumpHz, now);
     thump.frequency.exponentialRampToValueAtTime(t.endHz, now + t.thumpTime);
-    thump.connect(envelope(t.thumpLevel, t.thumpAttack, t.thumpTime));
+    thump.connect(gain);
     thump.start(now);
     thump.stop(now + t.thumpTime);
-
-    const air = new AudioBufferSourceNode(ctx, { buffer: this.noise.buffer });
-    const low = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: t.swellHz });
-    air.connect(low).connect(envelope(t.swellLevel, t.swellAttack, t.swellTime));
-    air.start(now, 0, t.swellTime);
   }
 
   playEffect(kind) {

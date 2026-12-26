@@ -1,6 +1,6 @@
 import { GameClock } from './clock.js';
 import { settings } from './settings.js';
-import { Scene } from 'three';
+import { MathUtils, Scene } from 'three';
 import { DriveSound } from './sound.js';
 import { blurWorld, MotionBlur } from './motionBlur.js';
 import { Wind } from './wind.js';
@@ -158,6 +158,10 @@ async function start() {
       audio.unlock();
       if (drive.shift(event.code === 'KeyE' ? 1 : -1) === 'grind') audio.playEffect('grind');
     }
+    if (event.code === 'KeyW' && !input.state.brake && !run.hit && sound.thump.enabled) {
+      const { kneeStart, kneeEnd } = camera.highSpeed;
+      audio.playThump(options.effects.highSpeed / 100 * MathUtils.smoothstep(highSpeed.speed, kneeStart, kneeEnd));
+    }
     const choice = /^(?:Digit|Numpad)([0-4])$/.exec(event.code);
     if (choice) {
       forced = [null, 'easy', 'medium', 'hard', 'mix'][Number(choice[1])];
@@ -173,10 +177,6 @@ async function start() {
     if (event.code === 'KeyF') toggleStats();
     if (!debug.hidden && !hud.classList.contains('hud-hidden') && !run.hit) {
       if (event.code === 'Digit7' || event.code === 'Numpad7') options.toggleHighSpeed();
-      if ((event.code === 'Digit8' || event.code === 'Numpad8') && options.effects.highSpeed) {
-        audio.unlock();
-        highSpeed.replay = true;
-      }
     }
     if (!run.hit) scoreKey(event.code, run.scoring);
     if (event.code === 'KeyK') toggleWheelDebug();
@@ -212,10 +212,11 @@ async function start() {
     drive.step(dt, input.state, options.driving);
     run.step(dt, drive, drive.distance - before, elapsed, inside);
     const scale = options.effects.highSpeed / 100;
-    if (highSpeed.update(dt, drive.speed * 3.6, camera.highSpeed, scale) && !run.hit) audio.playPunch(scale);
+    const acceleration = (drive.speed - speed) / dt;
+    highSpeed.update(dt, drive.speed * 3.6, camera.highSpeed, scale, acceleration);
     if (options.effects.blur) blur.update(dt, drive, camera.blur);
     chase.update(dt, drive, run.hit ? [] : run.cars);
-    seat.update(dt, drive, (drive.speed - speed) / dt, (drive.lateralSpeed - lateral) / dt);
+    seat.update(dt, drive, acceleration, (drive.lateralSpeed - lateral) / dt);
     if (run.hit) {
       best = run.scoring.finish(best);
       restartAt = performance.now() + rules.freezeSeconds * 1000;
