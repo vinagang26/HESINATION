@@ -1,7 +1,52 @@
 # Hesination · Highway drive
 
-From this folder run `npm run dev` and open the local URL Vite prints.
-If you copy the project to another machine, run `npm ci` first.
+## Run and deploy
+
+On macOS with Node.js and npm installed, double-click `play.command`. It installs
+missing dependencies, starts Vite and opens the game in your browser. To start
+from a terminal on a fresh checkout, run `npm ci` and then `npm run dev`.
+
+Run `node --test` to check the game. Run `npm run build` to generate `dist/`.
+Use `npm run preview` to check that build locally. Drag the entire `dist/`
+folder onto Netlify Drop to deploy. Rebuild before each upload.
+
+## Controls
+
+Number shortcuts also work on the numeric keypad.
+
+| Key | Action |
+| --- | --- |
+| W / S | Accelerate / brake. Release both to coast. |
+| A / D | Steer left / right. |
+| Q / E | Shift down / up in Manual. |
+| M | Mute or restore sound. |
+| C | Switch between chase and cockpit views. |
+| R | Restart after the crash delay. |
+| Esc | Pause, return from Settings to the pause menu, or resume. |
+| ↑ / ↓ and Enter | Select and activate a pause menu item. Continue resumes the run. Back starts a fresh run. |
+| U | Hide or show the HUD. |
+| F | Toggle performance stats and the shortcut guide. |
+| L / P | Toggle planned routes / current traffic pattern. |
+| K | Highlight the steering wheel and its axis. |
+| 0 / 1 / 2 / 3 / 4 | Select Auto / Easy / Medium / Hard / Mix traffic. |
+| 5 / 6 | Toggle motion blur / camera roll. |
+| 7 | Toggle the high-speed effect while driving with the F guide visible. |
+| [ / ] | In the production build, subtract / add 5,000 points while driving with the F guide visible. This invalidates records. |
+
+### Development server only
+
+| Key | Action |
+| --- | --- |
+| Backtick (&#96;) | Toggle the tuning panel. Esc also closes it. Close Lab first. |
+| B | Open or close Lab. |
+| [ / ] | In Lab, cycle backward / forward through variants. Outside Lab, switch to tuning slot A / B even with the panel closed. |
+| Enter / X | Promote / discard the active Lab challenger. |
+| Enter / Esc | Leave a Lab text field. Esc restores the previous speed in the speed field. |
+
+Horizontal scrolling also cycles Lab variants. Lab reads `lab/variants/*.json`
+and appends verdicts to `lab/log.jsonl`.
+
+## Driving and scoring
 
 Runs start at 200 km/h with 68 metres of clear road ahead. Top speed is
 **325 km/h**. Extra power fades in above 200 km/h. From rest in Auto,
@@ -27,15 +72,15 @@ catches up. Only the tick disappears in seventh.
 With Assists Off, holding a hard turn above 150 km/h can slide the rear out.
 Tap the opposite direction to catch it. Short steering taps stay precise.
 
-Crossing 300 km/h adds a short camera and sound punch. Stay below 290 km/h
-for 1.5 seconds to arm it again. Overdrive builds from 300 to 325 in both views.
-**High-speed effect** scales both effects and defaults to 100%. **Motion blur**
+The view widens and pulls back smoothly from 290 to 318 km/h. Accelerating
+adds to both effects above 150 km/h. Overdrive builds from 300 to 325 km/h.
+**High-speed effect** scales these effects and defaults to 100%. **Motion blur**
 defaults to 60%. Set it to 0% to skip the blur pass entirely.
-While the **F** guide is visible, **7** toggles the high-speed effect and **8**
-replays the punch when enabled. Neither key changes saved settings.
+While the **F** guide is visible, **7** toggles the high-speed effect without
+changing saved settings.
 
 Press **M** to mute or unmute all sound. Audio starts with the first driving
-key or click. **SFX volume** adjusts the gearbox, limiter pops and high-speed punch.
+key or click. **SFX volume** adjusts the gearbox and limiter pops.
 Passing with less than 0.3 m of side clearance gives the camera a small kick.
 
 Close by at least 15 km/h and pass within one metre to score when your
@@ -55,7 +100,7 @@ Breaking a streak or braking leaves your points intact.
 The crash summary shows score, time, points per minute and the local
 best with its time. Starting in a forced section or adjusting the score
 with **[** and **]** in the **F** guide excludes the run from records.
-Those keys subtract or add 5,000 points while the guide is visible.
+On the development server, Lab and tuning take priority over score shortcuts.
 
 For per-run notifications, listen on `run.scoring` using `addEventListener`.
 The `pass` event carries `{ points, clearance, speed }` in `event.detail`,
@@ -112,6 +157,8 @@ The surviving steering inputs already include lateral acceleration, turn-in,
 speed fade and yaw. This checks the planned approaches, without assuming the
 player can recover from any missed turn. Collision itself remains 2D.
 
+## Tuning
+
 Edit **src/config.js** while the dev server is running. Handling and camera
 adjustments apply live. Reload to regenerate all traffic with new settings.
 
@@ -149,7 +196,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 - Reduce `followTime` for a tighter camera. Set `wind.shake` to 0 to remove vibration.
 - The base vertical FOV widens from 55° to 78° at 325 km/h. Tune the acceleration and braking response with `kickFov`, `brakeFov`, `throttleBack` and `brakeIn`.
 - `camera.blur.maxHeight` caps smear as a share of screen height. The default is 144 pixels at 1080p.
-- `camera.highSpeed` controls the punch, overdrive and rearming. `camera.maxFov` limits both views after all offsets.
+- `sound.thump.enabled` adds a low thump when pressing W, scaled by the speed knee. Defaults to off.
+- `camera.highSpeed` controls the speed curves, acceleration response and rate limits. `camera.maxFov` limits both views after all offsets.
 - `wind.startKmh` sets when chase streaks appear. Cockpit streaks fade in from
   200 km/h and the monochrome vignette from 220 km/h. Both reach full strength
   at 325 km/h independently of overdrive. Tune `wind.cockpitStreaks` and `camera.vignette`.
@@ -163,6 +211,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
   and ignition cuts. Auto keeps its own simulated gear and RPM sound.
 - `camera.passKick` scales the brief vertical kick. Setting `wind.shake` to zero
   disables it along with normal camera vibration.
+
+## Traffic checks and benchmarks
 
 Run `node scripts/traffic.js` for 200 seeds per mode at default settings
 and again with 70% of each section margin and 125% of its density target.
@@ -208,17 +258,46 @@ At each metre after the first stretch, they check whether the whole player car
 fits on the lane centreline without touching an NPC. A clear sample says
 nothing about whether a driver can stay in that lane through the next turn.
 
+## Project structure
+
+### src/
+
+- `main.js` starts the game and coordinates frames. `clock.js` schedules simulation steps. `input.js` tracks driving keys.
+- `config.js` defines tuning defaults. `settings.js` connects preferences to controls and storage.
+- `drive.js` simulates handling and gears. `scoring.js` tracks awards and streaks. `sound.js` synthesizes driving audio.
+- `traffic.js` runs traffic and collisions. `sections.js` schedules difficulty. `vehicles.js` renders the fleet.
+- `path.js` plans forks. `scatter.js` places traffic and checks visibility. `pathOverlay.js` draws routes.
+- `highway.js` builds the road. `roadside.js` adds scenery. `lighting.js` sets up rendering and lights.
+- `amg.js` loads and animates the car. `rim.js` measures the wheel. `hands.js` poses the driver’s hands and arms.
+- `chase.js` positions the chase camera. `cockpit.js` controls the driver’s view. `highSpeed.js` smooths speed effects.
+- `speedCues.js` evaluates speed and vibration curves. `wind.js` draws wind effects. `motionBlur.js` applies blur.
+- `hud.js` updates instruments, stats and results. `hud.css` styles the HUD and settings.
+
+### src/ui/
+
+- `pauseMenu.js` handles pause state and navigation. `pauseMenu.css` styles the menu.
+
+### src/dev/
+
+- `devPanel.js` builds the tuning panel. `configWalker.js` enumerates tunable fields. `configHelp.js` describes them.
+- `feelMacros.js` groups related adjustments. `abSlots.js` manages comparison slots and presets.
+
+### src/lab/
+
+- `labUI.js` handles Lab controls. `labState.js` tracks comparisons. `variantLoader.js` applies overrides before startup.
+- `labCourse.js` creates repeatable drives. `verdictLog.js` sends decisions to the local Vite server.
+
+## Credits
+
 The [2021 Mercedes-Benz AMG GT Black Series](https://sketchfab.com/3d-models/2021-mercedes-benz-amg-gt-black-series-df992f65277e4865a2531408a6f7c096)
 by Ddiaz Design is supplied under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 The original GLB is unchanged. The renderer adjusts scale, orientation,
 materials and animation at runtime.
 
-Press **C** for cockpit view. The gloved hands hold the wheel near 10 and 2
-and change grips one at a time on tight turns. **K** highlights the steering
-wheel and its axis for inspection. Press **U** to hide or restore the HUD.
-
 [Hand With Gloves](https://sketchfab.com/3d-models/hand-with-gloves-5a6a434b8ec943ffacc581358781eecb)
-by [JUST](https://sketchfab.com/teenjust500) is supplied under
+by JUST ([@teenjust500](https://sketchfab.com/teenjust500)), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original
 GLB is unchanged. The game uses the gloves and sleeves, poses the fingers
 and solves the arm movement at runtime.
+
+Inter by The Inter Project Authors is licensed under the [SIL Open Font License 1.1](public/fonts/Inter-LICENSE.txt).
