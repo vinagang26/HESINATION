@@ -66,8 +66,7 @@ function cockpitControls(group) {
   return { configure, changes, apply, reset };
 }
 
-export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
-  const gear = document.getElementById('gear');
+export function settings(onFov, onSfx, inCockpit = () => false) {
   const panel = document.getElementById('settings');
   const slider = document.getElementById('fov');
   const degrees = document.getElementById('degrees');
@@ -154,24 +153,6 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
     }
   }
 
-  function toggle() {
-    panel.hidden = !panel.hidden;
-    gear.setAttribute('aria-expanded', String(!panel.hidden));
-    onPause(!panel.hidden);
-    if (panel.hidden) {
-      gear.focus();
-    } else {
-      const preview = inCockpit();
-      panel.classList.toggle('preview', preview);
-      panel.scrollTop = 0;
-      (preview ? panel.elements.fovOffset : slider).focus({ preventScroll: true });
-    }
-  }
-
-  gear.addEventListener('click', toggle);
-  window.addEventListener('keydown', event => {
-    if (!panel.hidden && event.key === 'Escape') toggle();
-  });
   panel.addEventListener('input', save);
   document.getElementById('reset-cockpit').addEventListener('click', event => {
     controls.reset();
@@ -201,7 +182,12 @@ export function settings(onPause, onFov, onSfx, inCockpit = () => false) {
       controls.configure(cockpit, controls.changes());
       controls.apply(slider.valueAsNumber);
     },
-    get paused() { return !panel.hidden; },
+    open() {
+      panel.hidden = false;
+      panel.scrollTop = 0;
+      if (inCockpit()) panel.elements.fovOffset.focus();
+      else panel.querySelector('input:checked').focus({ preventScroll: true });
+    },
     get fps() { return Number(caps.value); },
   };
 }

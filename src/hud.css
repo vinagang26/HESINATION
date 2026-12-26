@@ -26,8 +26,6 @@
 }
 body { margin: 0; overflow: hidden; }
 canvas { display: block; width: 100vw; height: 100dvh; transition: var(--fade); }
-body:has(#settings:not([hidden])) canvas { opacity: 0.7; }
-body:has(#settings.preview:not([hidden])) canvas { opacity: 0.84; }
 #vignette {
   position: fixed;
   inset: 0;
@@ -86,7 +84,7 @@ body:has(#settings.preview:not([hidden])) canvas { opacity: 0.84; }
 }
 .controls .hints { justify-content: flex-end; }
 #hide-hud { pointer-events: auto; white-space: nowrap; }
-#hud.hud-hidden > :not(#crash) { visibility: hidden; }
+#hud.hud-hidden > :not(#crash, #pause) { visibility: hidden; }
 .points { grid-area: 4 / 1; position: relative; align-self: end; }
 .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.85em; }
 
@@ -142,47 +140,18 @@ button, fieldset, legend, input {
 button, input, .caps label { cursor: pointer; }
 button, .caps label, input[type="range"] { opacity: var(--quiet); transition: var(--fade); }
 button:hover, .caps label:hover, input[type="range"]:hover { opacity: var(--hover); }
-#gear[aria-expanded="true"], .caps label:has(:checked),
+.caps label:has(:checked),
 button:focus-visible, input[type="range"]:focus-visible, .caps label:has(:focus-visible) { opacity: 1; }
 button:focus-visible, input:focus-visible { outline: none; }
-#gear {
-  position: absolute;
-  top: calc(5dvh - 11px);
-  right: calc(var(--edge) - 11px);
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-}
-#hud:has(#settings:not([hidden])) > :not(#gear, #settings) { visibility: hidden; }
-#settings {
-  position: absolute;
-  inset: calc(5dvh + 40px) var(--edge);
-  margin: auto;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, min(36vw, 340px)));
-  justify-content: space-between;
-  align-items: start;
-  row-gap: 2em;
-  height: fit-content;
-  max-height: calc(90dvh - 80px);
-  overflow: auto;
-}
-#settings header, #settings footer, .caps {
+#settings footer, .caps {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5em;
 }
-#settings header, #cockpit-settings legend {
-  font-size: 18px;
-  font-weight: 700;
-  margin-bottom: 1.2em;
-}
 #cockpit-settings input { height: 26px; margin: 0 0 0.65em; }
 #reset-cockpit { padding: 8px 0; }
-#settings header .label { font-size: 1rem; font-weight: 550; }
 #settings output { float: right; }
 input[type="range"] {
   display: block;
@@ -217,17 +186,11 @@ fieldset { min-width: 0; }
 #settings footer { margin-top: 2em; }
 #defaults { padding: 8px 0; }
 
-@media (max-width: 800px) {
-  #settings { grid-template-columns: minmax(0, 340px); justify-content: center; }
-  #settings.preview #cockpit-settings { grid-row: 1; }
-}
-
 @media (max-width: 540px), (max-height: 480px) {
   .controls { line-height: 1.55; padding-bottom: 0.65em; }
   .hints { column-gap: 1em; }
   #stats { margin: 0.4em 0; }
   #crash { padding: 0.5em 0; }
-  #settings header { margin-bottom: 1em; }
   #settings footer { margin-top: 0.5em; }
 }
 

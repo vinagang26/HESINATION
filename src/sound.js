@@ -24,7 +24,7 @@ export class DriveSound {
     this.shiftRemaining = 0;
     this.muted = false;
     window.addEventListener('keydown', event => {
-      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (this.paused || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.code === 'KeyM') {
         this.muted = !this.muted;
         this.volume();
@@ -40,6 +40,14 @@ export class DriveSound {
     if (this.paused || !window.AudioContext || this.muted) return;
     if (!this.ctx) this.start();
     if (this.ctx.state !== 'running') this.ctx.resume();
+  }
+
+  setPaused(paused) {
+    this.paused = paused;
+    this.volume();
+    if (!this.ctx) return;
+    if (paused) this.ctx.suspend();
+    else this.ctx.resume();
   }
 
   setCrashed(crashed) {

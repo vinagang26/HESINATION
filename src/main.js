@@ -1,4 +1,5 @@
 import { GameClock } from './clock.js';
+import { pauseMenu } from './ui/pauseMenu.js';
 import { settings } from './settings.js';
 import { MathUtils, Scene } from 'three';
 import { DriveSound } from './sound.js';
@@ -109,10 +110,13 @@ async function start() {
   let drive, run, pausedAt, restartAt, forced = null;
   let best = loadBest();
   const clock = new GameClock();
-  options = settings(paused => {
+  options = settings(offset => {
+    chase.setFovOffset(offset);
+    dirty = true;
+  }, level => audio.setSfx(level), () => inside);
+  const menu = pauseMenu(options, restart, paused => {
     input.clear();
-    audio.paused = paused;
-    audio.volume();
+    audio.setPaused(paused);
     dirty = true;
     if (paused) {
       pausedAt = performance.now();
@@ -120,11 +124,8 @@ async function start() {
     } else restartAt += performance.now() - pausedAt;
     clock.resync();
     resetBlur();
-  }, offset => {
-    chase.setFovOffset(offset);
-    dirty = true;
-  }, level => audio.setSfx(level), () => inside);
-  const input = keyboard(() => options.paused);
+  });
+  const input = keyboard(() => menu.paused);
 
   function resetBlur() {
     if (!options.effects.blur) blur.disable();
@@ -153,7 +154,7 @@ async function start() {
   }
   restart();
   window.addEventListener('keydown', event => {
-    if (options.paused || !isActionPress(event)) return;
+    if (menu.paused || !isActionPress(event)) return;
     if (options.driving.manual && !run.hit && (event.code === 'KeyE' || event.code === 'KeyQ')) {
       audio.unlock();
       if (drive.shift(event.code === 'KeyE' ? 1 : -1) === 'grind') audio.playEffect('grind');
@@ -227,7 +228,7 @@ async function start() {
   }
 
   function frame(time) {
-    if (options.paused) {
+    if (menu.paused) {
       if (!inside && !dirty) return;
     } else {
       if (!run.hit) clock.advance(time, simulate);
@@ -237,11 +238,11 @@ async function start() {
     moveTraffic(run.cars);
     moveCar(drive, inside);
     if (line.visible) line.update(run);
-    showHUD(drive, run, (options.paused ? pausedAt : time) >= restartAt, best);
+    showHUD(drive, run, (menu.paused ? pausedAt : time) >= restartAt, best);
     dirty = false;
     const rollScale = options.effects.roll / 100;
     if (chase.rollScale !== rollScale) chase.setRollScale(rollScale);
-    if (inside && options.paused) {
+    if (inside && menu.paused) {
       preview.look = lookFraction * cockpit.lookLimit;
       preview.pose(chase);
     } else if (inside) seat.pose(chase);
@@ -253,9 +254,9 @@ async function start() {
     if (!debug.hidden) {
       speedGuide.textContent = `${(drive.speed * 3.6).toFixed(1)} km/h · Overdrive ${highSpeed.overdrive.toFixed(2)}`;
     }
-    if (!options.effects.blur || options.paused || run.hit) renderer.render(scene, view);
+    if (!options.effects.blur || menu.paused || run.hit) renderer.render(scene, view);
     else blur.render(renderer, scene, view, drive.distance, camera.blur, options.effects.blur, inside, highSpeed.blur);
-    if (!options.paused) showStats(time, renderer.info.render, run.cars.length, run.scoring.pointsPerMinute);
+    if (!menu.paused) showStats(time, renderer.info.render, run.cars.length, run.scoring.pointsPerMinute);
   }
   frame(performance.now());
   status.remove();
