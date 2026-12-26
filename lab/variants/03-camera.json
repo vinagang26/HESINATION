@@ -1,0 +1,7 @@
+{
+  "id": "calm",
+  "name": "Calmer high-speed camera",
+  "hypothesis": "Less lens widening above 275 km/h should make gaps easier to judge.",
+  "changes": { "camera.highSpeed.chaseRampFov": 5, "camera.highSpeed.cockpitRampFov": 4 },
+  "flags": {}
+}

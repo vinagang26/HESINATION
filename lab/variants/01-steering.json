@@ -1,0 +1,7 @@
+{
+  "id": "snap",
+  "name": "Snappier steering",
+  "hypothesis": "Quicker turn-in should make short lane changes easier to place.",
+  "changes": { "handling.turnInTime": 0.105 },
+  "flags": {}
+}

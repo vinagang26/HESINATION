@@ -75,6 +75,7 @@ function lateralImpact(prev, now, yaw) {
 
 export class Traffic {
   constructor(random = Math.random, forced = null, player = rollingDrive(), setup) {
+    if (import.meta.env?.DEV && Traffic.startCourse) random = Traffic.startCourse(this, player, random);
     this.random = random;
     this.clock = new Sections(random, forced);
     this.distance = this.time = 0;

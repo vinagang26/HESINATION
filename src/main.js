@@ -23,6 +23,7 @@ import { loadCluster, configureCluster, showHUD, showStats, toggleStats, resetSt
 const status = document.getElementById('status');
 
 async function start() {
+  if (import.meta.env.DEV) frame = (await import('./lab/labUI.js')).install(frame, () => ({ clock, input, audio, menu, streaks, restart, delay: ms => { restartAt += ms; } }));
   const scene = new Scene();
   const renderer = setupLighting(scene, document.querySelector('canvas'));
   const chase = new Chase(camera, wind);

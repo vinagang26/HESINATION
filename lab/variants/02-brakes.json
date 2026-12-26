@@ -1,0 +1,7 @@
+{
+  "id": "bite",
+  "name": "Heavier braking",
+  "hypothesis": "More brake force should leave more room before a closing gap.",
+  "changes": { "handling.brakeDeceleration": 11.4 },
+  "flags": {}
+}
