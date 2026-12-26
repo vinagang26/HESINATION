@@ -357,7 +357,7 @@ export const cluster = {
   panel: {
     blur: '14px',
     saturation: 1.15,
-    darkness: 0.35,
+    darkness: 0.58,     // Black tint behind the instruments with glass enabled.
     flatDarkness: 0.55,
     borderOpacity: 0.08,
   },
