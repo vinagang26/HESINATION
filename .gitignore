@@ -37,3 +37,8 @@ Thumbs.db
 *.swo
 playwright-report/
 test-results/
+
+# Local tuning backups and downloads
+config.backup.js
+/hesination-config.json
+/lab/exports/
