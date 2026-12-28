@@ -62,6 +62,40 @@ export const handling = {
 
 // Save this file with the dev server running to tune the current drive in place.
 // All distances are metres. All response times are seconds (smaller = snappier).
+export const menu = {
+  menuSpeedKmh: 160,
+  logoImage: '', // Optional public URL. Leave empty for the Inter wordmark.
+  strings: { title: 'HESINATION', play: 'PLAY', settings: 'SETTINGS' },
+  camera: {
+    distance: 7.2, height: 1.42, aimHeight: 0.48, fov: 39,
+    drift: 0.85, driftSeconds: 16,
+  },
+  cinematic: {
+    duration: 3, hold: 0.8, returnTime: 0.85, // remaining time is the outbound shot
+    gap: 14, // bumper gap for the stand-in, independent of the pursuit
+    side: 4.35, ahead: 3.6, height: 0.86, fov: 46,
+  },
+};
+
+export const freeLook = {
+  sideDeg: 90,         // chase side view and held cockpit turn
+  headDeg: 45,         // initial cockpit glance
+  holdToSide: 0.35,    // seconds from key press to the second turn
+  diagonalDeg: 135,
+  snapTime: 0.2,       // seconds per view change
+  returnTime: 0.2,     // seconds to recenter
+  radius: 6.5,         // metres from the car centre
+  height: 2.5,
+  rearDistance: 8.5,   // metres in front of the car centre
+  rearHeight: 2.8,
+  rearFov: 85,         // independent vertical FOV in degrees
+  plateFov: 65,        // full-screen cockpit rear camera
+  mirrorFov: 28,       // vertical FOV in the wide glass panel
+  rearMargin: 30,      // fully visible metres beyond the longest police start gap
+  overlapFade: 5,      // metres to soften the existing cop mesh overlap cutoff
+  fadeDistance: 45,    // additional metres before retiring NPCs
+};
+
 export const camera = {
   far: 650,             // far clipping plane in metres
   distance: 6.25,        // behind the centre of the car
@@ -474,8 +508,6 @@ export const rules = {
   playerLength: 4.60,
   sideInset: 0.10,        // forgiveness on each car's side, metres
   endInset: 0.18,         // forgiveness at each bumper, metres
-  nearGap: 1.0,           // maximum visible side clearance, metres
-  minPassKmh: 15,         // minimum closing speed for a near miss
   freezeSeconds: 0.60,
   paint: {
     normalDeg: 35,        // maximum angle from the NPC's lateral axis
@@ -487,20 +519,39 @@ export const rules = {
   },
 };
 
+export const police = {
+  thresholds: [0, 6000, 15000, 30000, 50000],
+  // Only the starting level supplies the initial gap. Promotions preserve the lead.
+  levels: {
+    1: { topSpeedKmh: 335, accelMps2: 2.4, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    2: { topSpeedKmh: 345, accelMps2: 3.0, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    3: { topSpeedKmh: 355, accelMps2: 3.5, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    4: { topSpeedKmh: 365, accelMps2: 4.0, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    5: { topSpeedKmh: 380, accelMps2: 5.0, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+  },
+  threadDelayGapM: 0.8,
+  threadDelaySeconds: 1.5,
+  threadSpeedLossKmh: 40,
+  threadMaxLossGapM: 0.1,
+  threadMaxMultiplier: 1.5,
+  threadRecoverySeconds: 0.6,
+  sirenRangeM: 150,
+  pulseRangeM: 25,
+  stars: { top: '5dvh', right: 'var(--edge)' },
+};
+
 export const scoring = {
-  base: 100,
-  thread: 150,           // maximum at zero clearance
-  speed: 150,
-  speedStartKmh: 100,
-  speedFullKmh: 325,
-  paint: 50,
+  nearGap: 1.0,          // maximum visible clearance in metres
+  minPassKmh: 15,        // minimum closing speed
+  closenessMin: 10,
+  closenessMax: 100,
+  speedStartKmh: 150,    // full bonus at handling.topSpeedKmh
+  speedMax: 50,
   manualPercent: 10,
   assistsOffPercent: 20,
-  streakSeconds: 4.8,
+  streakBonusPerPass: 0, // flat bonus for each pass after the first
   slowSeconds: 1,
-  aboveFlowKmh: 10,
-  ahead: 80,             // median traffic window in metres
-  behind: 40,
+  ahead: 80,             // metres ahead in neighbouring lanes
   popupSeconds: 1.25,
   popupLimit: 3,
   debugStep: 5000,

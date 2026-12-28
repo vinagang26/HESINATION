@@ -18,10 +18,10 @@ test('roadside batches roll over behind the camera and resume at the current dis
   };
   const initial = positions(0);
   let before = initial;
-  for (let distance = 10; distance <= 400; distance += 10) {
+  for (let distance = 10; distance <= 800; distance += 10) {
     const after = positions(distance);
     after.forEach((z, i) => {
-      if (z < before[i]) assert.ok(before[i] > 10 && z < -360);
+      if (z < before[i]) assert.ok(before[i] > 380 && z < -380);
       else assert.ok(Math.abs(z - before[i] - 10) < 0.0001);
     });
     before = after;
@@ -30,6 +30,6 @@ test('roadside batches roll over behind the camera and resume at the current dis
   const expected = positions(37);
   move(500, 0, false);
   assert.ok(world.children.every(mesh => !mesh.visible));
-  assert.deepEqual(positions(1237), expected);
+  assert.deepEqual(positions(1637), expected);
   assert.deepEqual(positions(0), initial);
 });

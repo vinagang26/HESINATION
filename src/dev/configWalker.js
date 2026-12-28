@@ -9,10 +9,9 @@ function cacheFor(path) {
   if (/^wind\.(count|color|streakScale)$/.test(path)) return 'scene';
   if (/^sound\.(master|softKnee|ceiling|noiseSeconds|harmonics\.|flutterHz|flutterCents|rumbleQ|rumbleLevel|windLowHz|windBassHz)/.test(path)) return 'scene';
   if (/^sound\.manual\.(exhaust|clunk|grind)\./.test(path) && !/\.(level|bangChance|popLevel|pitchVariation)$/.test(path)) return 'scene';
-  // The current schedule, initial approach, reference speed and score
-  // modifier survive edits even though subsequent events can read them.
+  if (/^police\.levels\.\d+\.startGapM$/.test(path)) return 'run';
+  // The current schedule, approach and reference speed survive edits.
   if (/^traffic\.(order\.|hardInterval\.|firstMetres|approachSeconds|baseSpeedMultiplier|sections\.\w+\.(duration\.|flowSpeed))/.test(path)) return 'run';
-  if (/^scoring\.(manualPercent|assistsOffPercent)$/.test(path)) return 'run';
 }
 
 export function* walkConfig(object, parents = []) {
@@ -35,6 +34,7 @@ export function* walkConfig(object, parents = []) {
       }
       if (typeof value === 'number' && !Array.isArray(object)) {
         field.range = value === 0 ? [-1, 1] : [Math.min(0, 3 * value), Math.max(0, 3 * value)];
+        if (path === 'scoring.streakBonusPerPass') field.range = [0, 100];
         // These feed loop increments and the wind buffer allocation.
         if (['traffic.siteStep', 'traffic.models.pillarSpacing', 'traffic.models.ribSpacing'].includes(path)) {
           field.range[0] = value / 10;

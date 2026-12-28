@@ -13,7 +13,7 @@ const laneSpan = laneCount * laneWidth;
 const shoulder = 1.225;
 export const halfWidth = laneSpan / 2 + shoulder;
 const period = 10; // metres between lane dashes and reflectors
-const roadLength = 480;
+const roadLength = 880;
 export const lateralLimit = halfWidth - 1.35;
 
 // The asphalt and paint share one repeating surface, so there are no joins
@@ -60,7 +60,7 @@ export function buildHighway(scene) {
   const road = new Mesh(new PlaneGeometry(halfWidth * 2, roadLength),
     new MeshStandardMaterial({ map, roughness: 0.91 }));
   road.rotation.x = -Math.PI / 2;
-  road.position.z = 12 - roadLength / 2;
+  road.position.z = 412 - roadLength / 2;
   road.receiveShadow = true;
   scene.add(road);
 
@@ -69,12 +69,12 @@ export function buildHighway(scene) {
   for (const side of [-1, 1]) {
     const beam = (offset, y, z, w, h, d, color) =>
       parts.push([side * (halfWidth + offset), y, z, w, h, d, color]);
-    beam(0.08, 0.14, -232, 0.35, 0.32, 496, 0x676b70);
-    beam(0.04, 0.63, -232, 0.13, 0.27, 496, 0x595c61);
-    beam(0.02, 0.775, -232, 0.17, 0.035, 496, 0xb9bdc3);
-    beam(0.02, 0.51, -232, 0.17, 0.04, 496, 0x858990);
+    beam(0.08, 0.14, -32, 0.35, 0.32, 896, 0x676b70);
+    beam(0.04, 0.63, -32, 0.13, 0.27, 896, 0x595c61);
+    beam(0.02, 0.775, -32, 0.17, 0.035, 896, 0xb9bdc3);
+    beam(0.02, 0.51, -32, 0.17, 0.04, 896, 0x858990);
     for (let i = 0; ; i++) {
-      const z = period - i * period / 3;
+      const z = 400 + period - i * period / 3;
       if (z <= -475) break;
       beam(0.15, 0.59, z, 0.12, 0.61, 0.16, 0x414549);
       if (i % 3 === 0) {

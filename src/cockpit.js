@@ -1,3 +1,4 @@
+import { freeLook } from './config.js';
 import { MathUtils, PerspectiveCamera } from 'three';
 
 // Signed degrees relative to the car, positive to the right. A future apex
@@ -46,17 +47,17 @@ export class Cockpit {
 
   // Reuse chase's smoothed high-speed offsets. Remove
   // its follow position and rise so only the shake reaches the driver's head.
-  pose(chase) {
+  pose(chase, angle = 0) {
     const { camera: cam, tune: t } = this;
     const base = chase.tune;
-    const dx = chase.camera.position.x - chase.x;
-    const dy = chase.camera.position.y - (base.height + base.rise * chase.speedFactor);
+    const { shakeX: dx, shakeY: dy } = chase;
+    const yaw = angle + this.look * (1 - MathUtils.smoothstep(Math.abs(angle), 0, Math.min(45, freeLook.headDeg)));
     const shake = chase.wind.shake ? t.shake : 0;
     const { eyeBack, pitchUp, cockpitFov } = chase.highSpeed;
     const roll = chase.roll * base.roll.cockpitDeg * chase.rollScale + dx * shake * t.shakeRoll;
     cam.position.set(this.side * t.movement + dx * shake * t.shakeLateral, dy * shake,
       this.surge * t.movement + eyeBack);
-    cam.rotation.set(MathUtils.degToRad(pitchUp - t.pitchDeg), -MathUtils.degToRad(this.look),
+    cam.rotation.set(MathUtils.degToRad(pitchUp - t.pitchDeg), -MathUtils.degToRad(yaw),
       MathUtils.degToRad(roll), 'YXZ');
     cam.fov = Math.min(t.maxFov, chase.speedFov(t) + chase.fovOffset + cockpitFov);
     cam.near = t.near;

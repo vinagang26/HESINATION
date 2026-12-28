@@ -1,6 +1,6 @@
 import { Scoring } from './scoring.js';
-import { flowKmh, scoring, camera, cockpit, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
-import { halfWidth, laneCenters } from './highway.js';
+import { flowKmh, camera, freeLook, police, cockpit, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
+import { halfWidth, laneCenters, laneWidth } from './highway.js';
 import { fork, rollingDrive, sampleHz } from './path.js';
 import { between, Sections } from './sections.js';
 import { joinBuffer, scatter, types } from './scatter.js';
@@ -14,9 +14,11 @@ export function approachMetres(kmh, profile = traffic.sections.easy) {
   return traffic.firstMetres * Math.max(1, closing / (handling.referenceKmh - cruise));
 }
 
-// Bound camera-space depth over the whole road, including pan, tilt and
-// suspension travel. Behind the eye or past the far plane is safe at any
-// aspect ratio and FOV. Allow five more metres beyond the longest bumper.
+// Both views can reverse at any time. Keep a full pursuit gap before the fade.
+export function rearFadeStart() {
+  return Math.max(...Object.values(police.levels).map(level => level.startGapM)) + freeLook.rearMargin;
+}
+
 function recycleLimits(inside) {
   const pan = Math.abs(camera.panDeg) * Math.PI / 180;
   const tilt = Math.abs(camera.tiltDeg) * Math.PI / 180;
@@ -97,7 +99,6 @@ export class Traffic {
   // running clock, current car state, score and streak.
   force(name, player) {
     this.clock.forced = name;
-    this.trailing = [];
     this.cars = [];
     this.forks = [];
     this.visibility = { checked: 0, rejected: 0 };
@@ -245,7 +246,7 @@ export class Traffic {
     car.painted = true;
     drive.speed = Math.max(0, drive.speed - paint.speedLossKmh / 3.6);
     this.nudge -= Math.sign(dx) * paint.yawDeg * Math.PI / 180;
-    this.scoring.paint();
+    this.scoring.breakStreak(); // TODO: hook for future trading paint scoring.
     this.onPaint?.(car);
   }
 
@@ -256,14 +257,8 @@ export class Traffic {
     this.distance += advance - this.reference * dt;
     for (const f of this.forks) f.offset += (f.flow - this.reference) * dt;
     this.moveCars(dt);
-    // Some cars leave the camera pool inside the median's rear window.
-    // Advance just their samples without changing traffic or rendering.
-    for (const sample of this.trailing) sample.ahead += sample.speed * dt - advance;
-    if (this.trailing.length) {
-      this.trailing = this.trailing.filter(sample => sample.ahead >= -scoring.behind && sample.ahead < 0);
-    }
-    const profile = traffic.sections[this.section];
-    this.scoring.step(dt, drive.speed * 3.6, this.cars, this.trailing, profile ? flowKmh(profile) : this.reference * 3.6);
+    const lane = Math.round((drive.x - laneCenters[0]) / laneWidth);
+    this.scoring.step(dt, drive.speed * 3.6, this.cars, lane);
 
     // Drive computes a fresh heading each tick. Layer the short contact
     // response over it without changing steering or lateral velocity.
@@ -279,32 +274,21 @@ export class Traffic {
       const dx = car.x - drive.x;
       const body = separation(drive.yaw, car.type, dx, dz);
       this.contact(car, drive, dx, lateral, before, body);
-      if (this.hit) return;
-      if (car.passed) continue;
-      if (dz > body.span) {
-        car.closest = Infinity;
-        continue;
+      if (this.hit) {
+        this.scoring.breakStreak();
+        return;
       }
-      if (closing > 0 && closing + 1e-12 >= dt * rules.minPassKmh / 3.6 && before >= -body.span) {
-        // Include the fractional ticks at entry and exit, while the two
-        // longitudinal projections overlap.
-        const enter = Math.min(1, (body.span - dz) / closing);
-        const exit = Math.max(0, (-body.span - dz) / closing);
-        const gapAt = t => t === 0 ? body.gap
-          : separation(drive.yaw, car.type, dx + lateral * t, dz + closing * t).gap;
-        car.closest = Math.max(0, Math.min(car.closest ?? Infinity, gapAt(enter), gapAt(exit)));
-      }
-      if (dz < -body.span) {
-        car.passed = true;
-        this.scoring.pass(car.closest ?? Infinity, drive.speed * 3.6);
+      if (!car.passed) {
+        this.scoring.observePass(car, body, closing, dt, drive.speed * 3.6, t =>
+          separation(drive.yaw, car.type, dx + lateral * t, dz + closing * t).gap);
       }
     }
     drive.yaw = this.previousYaw = heading + this.nudge;
     const { behind, ahead } = recycleLimits(inside);
-    while (this.cars.length && this.cars[0].ahead < -behind) {
-      const { ahead, speed } = this.cars.shift();
-      if (ahead >= -scoring.behind) this.trailing.push({ ahead, speed });
-    }
+    // Forward rendering and route history keep their original bounds.
+    this.forwardCutoff = behind;
+    const retire = Math.max(behind, rearFadeStart() + Math.max(1, freeLook.fadeDistance));
+    while (this.cars.length && this.cars[0].ahead < -retire) this.cars.shift();
     while (this.forks.length && this.forks[0].end + this.forks[0].offset < this.distance - behind) this.forks.shift();
     if (this.clock.time >= (this.nextCheck ?? 0)) {
       this.retime();

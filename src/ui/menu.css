@@ -1,0 +1,59 @@
+#hud.opening > :not(#pause) { visibility: hidden; }
+#main-menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8dvh 0 6dvh;
+  color: #f5f8ff;
+  user-select: none;
+}
+#main-menu h1 {
+  margin: 0;
+  font: italic 850 min(11vw, 13dvh, 144px)/1 Inter, sans-serif;
+  letter-spacing: -0.055em;
+  text-shadow: none;
+  filter: drop-shadow(0 2px 5px #08080980);
+}
+#main-menu h1 span {
+  display: block;
+  padding-inline: 0.1em;
+  transform: scaleX(1.12);
+  background: linear-gradient(178deg, #c4c7d0 10%, #fff 37%, #c4c7d0 50%,
+    #25252b 51%, #c4c7d0 62%, #f5f8ff 78%, #c4c7d0 90%);
+  background-clip: text;
+  color: transparent;
+}
+#main-menu img {
+  display: block;
+  max-width: min(80vw, 1100px);
+  max-height: 20dvh;
+}
+#main-menu nav { display: grid; justify-items: center; font-size: 12px; }
+#main-menu button { position: relative; padding: clamp(6px, 1.7dvh, 13px) 28px; }
+#main-menu button::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 5px);
+  left: 14px;
+  width: 3px;
+  height: 10px;
+  transform: skewX(-18deg);
+  background: #526bff;
+  opacity: 0;
+  transition: var(--fade);
+}
+#main-menu button:focus,
+#main-menu button:focus::before,
+#main-menu nav:not(:focus-within) button:first-child,
+#main-menu nav:not(:focus-within) button:first-child::before { opacity: 1; }
+@media (max-height: 450px) {
+  #main-menu { padding-bottom: 2dvh; }
+  #main-menu button { padding-block: 4px; }
+}
+@media (forced-colors: active) {
+  #main-menu h1 span { color: CanvasText; }
+  #main-menu button:focus { outline: 1px solid; }
+}

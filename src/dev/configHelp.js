@@ -75,6 +75,24 @@ const groups = {
     yawDeg: amount('Extra body rotation during a slide (°)'),
     drift: amount('Extra sideways motion while sliding'),
   },
+  freeLook: {
+    sideDeg: amount('Chase side and held cockpit angle (°)'),
+    headDeg: amount('Initial cockpit glance (°)'),
+    holdToSide: duration('Hold before the side-window turn'),
+    diagonalDeg: amount('Down plus side angle (°)'),
+    snapTime: time('Snap to each view'),
+    returnTime: time('Return to forward view'),
+    radius: size('Side view distance (m)'),
+    height: size('Side view height (m)'),
+    rearDistance: size('Look-back distance in front of the car (m)'),
+    rearHeight: size('Look-back height (m)'),
+    rearFov: ['Look-back vertical FOV (°)', 'Wider view', 'Tighter framing'],
+    plateFov: ['Full-screen plate camera FOV (°)', 'Wider view', 'Tighter framing'],
+    mirrorFov: ['Live mirror vertical FOV (°)', 'Wider view', 'Larger vehicles'],
+    rearMargin: size('Clear distance beyond police start gap (m)'),
+    overlapFade: size('Police mesh fade before traffic overlap (m)'),
+    fadeDistance: size('Rear traffic fade length (m)'),
+  },
   camera: {
     ...lens,
     distance: ['Chase distance behind the car (m)', 'Moves back', 'Moves closer'],
@@ -387,32 +405,42 @@ const groups = {
     playerLength: ['Player body length for contact and planning (m)', 'Needs more bumper clearance', 'Fits shorter openings'],
     sideInset: ['Side collision forgiveness (m)', 'Allows closer side contact', 'Registers side contact earlier'],
     endInset: ['Bumper collision forgiveness (m)', 'Allows closer bumper contact', 'Registers bumper hits sooner'],
-    nearGap: ['Maximum side clearance for a scoring pass (m)', 'Wider passes score', 'Only closer passes score'],
-    minPassKmh: ['Required speed advantage for a scoring pass (km/h)', 'Requires a faster overtake', 'Slower overtakes qualify'],
     freezeSeconds: ['Delay before restarting after a crash (seconds)', 'Longer wait', 'Restart sooner'],
   },
   'rules.paint': {
     normalDeg: ['Angle tolerance for a side scrape (°)', 'More oblique hits qualify as scrapes', 'Requires more direct side contact'],
     depth: ['Maximum scrape overlap after collision insets (m)', 'Tolerates deeper scrapes', 'Crashes on shallower contact'],
-    resetGap: ['Separation needed to score another scrape (m)', 'Requires pulling farther away', 'Rearms closer to the car'],
+    resetGap: ['Separation needed to rearm a scrape (m)', 'Requires pulling farther away', 'Rearms closer to the car'],
     speedLossKmh: ['Speed lost on a scrape (km/h)', 'Bigger speed penalty', 'Smaller speed penalty'],
     yawDeg: amount('Rotation away from a scrape (°)'),
     yawDecay: duration('Scrape rotation'),
   },
+  police: {
+    threadDelayGapM: ['Maximum clearance on a scored pass that slows the cop (m)', 'More passes qualify', 'Requires a closer pass'],
+    threadDelaySeconds: duration('Speed loss after a tight pass. Each pass refreshes the timer'),
+    threadSpeedLossKmh: ['Speed lost during the delay (km/h)', 'Gives you more room', 'Gives you less room'],
+    sirenRangeM: ['Distance where the siren fades out (m)', 'Audible from farther away', 'Audible only closer up'],
+    pulseRangeM: ['Distance where the red and blue edges appear (m)', 'Earlier warning', 'Later warning'],
+  },
+  policeLevel: {
+    topSpeedKmh: ['Police cruising limit (km/h)', 'Closes faster', 'Easier to outrun'],
+    accelMps2: ['Police acceleration (m/s²)', 'Reaches the limit sooner', 'Takes longer to reach the limit'],
+    startGapM: ['Initial bumper gap if the run starts at this level (m)', 'Longer head start', 'Shorter head start'],
+    catchGapM: ['Bumper gap below which capture time counts (m)', 'Larger capture zone', 'Smaller capture zone'],
+    catchHoldSeconds: ['Uninterrupted time inside the capture zone (seconds)', 'More time to recover', 'Captured sooner'],
+  },
   scoring: {
-    base: points('Base points per qualifying pass'),
-    thread: points('Maximum bonus for a zero-clearance pass'),
-    speed: points('Maximum speed bonus per pass'),
+    nearGap: ['Maximum side clearance for a scoring pass (m)', 'Wider passes score', 'Only closer passes score'],
+    minPassKmh: ['Required speed advantage for a scoring pass (km/h)', 'Requires a faster overtake', 'Slower overtakes qualify'],
+    closenessMin: points('Points at maximum clearance'),
+    closenessMax: points('Points at zero clearance'),
     speedStartKmh: threshold('Speed bonus begins'),
-    speedFullKmh: threshold('Maximum speed bonus'),
-    paint: points('Points for a side scrape'),
+    speedMax: points('Speed bonus at top speed'),
     manualPercent: points('Manual gearbox bonus (%)'),
     assistsOffPercent: points('Bonus for driving without assists (%)'),
-    streakSeconds: ['Allowed time between passes (seconds)', 'More time to chain passes', 'Requires quicker passes'],
-    slowSeconds: ['Time allowed below streak speed (seconds)', 'More time to recover', 'Breaks the streak sooner'],
-    aboveFlowKmh: ['Speed advantage required to hold a streak (km/h)', 'Requires faster driving', 'Easier to maintain a streak'],
-    ahead: ['Distance ahead sampled for median traffic speed (m)', 'Includes cars farther ahead', 'Uses nearer cars ahead'],
-    behind: ['Distance behind sampled for median traffic speed (m)', 'Includes cars farther behind', 'Drops passed cars sooner'],
+    streakBonusPerPass: points('Flat bonus per consecutive pass after the first'),
+    slowSeconds: ['Grace below nearby traffic speed (seconds)', 'More time to recover', 'Breaks the streak sooner'],
+    ahead: ['Adjacent lane traffic ahead (m)', 'Includes cars farther ahead', 'Uses nearer cars ahead'],
     popupSeconds: duration('Score message'),
     popupLimit: ['Maximum simultaneous score messages', 'Keeps more messages visible', 'Clears older messages sooner'],
     debugStep: ['Points per debug score adjustment', 'Larger jumps', 'Finer adjustments'],
@@ -439,6 +467,9 @@ export function describe({ parents, key, path, initial }) {
   const group = parents.join('.');
   const name = parents.at(-1);
   const n = Number(key) + 1;
+  if (group.startsWith('police.levels.')) return groups.policeLevel[key];
+  if (group === 'police.thresholds') return ['Score for star ' + n + '. Keep thresholds in order.', 'Earned later', 'Earned sooner'];
+  if (group === 'police.stars') return ['Star position from the ' + key + ' edge', 'Use a CSS length or percentage.'];
   if (group === 'camera.highSpeed.rates') return [rates[key] + ' change limit per second', 'Can change faster', 'Eases toward the target more slowly'];
   if (group.startsWith('traffic.vehicles.')) return groups.vehicle[key];
   if (group.startsWith('traffic.sections.') && parents.length === 3) return groups.section[key];

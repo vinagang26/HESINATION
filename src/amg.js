@@ -128,10 +128,12 @@ export function setupAMG(scene, model, gloves) {
   scene.add(car);
 
   const glass = [];
+  let plate;
   let brakeLights, lenses, interior, coloured, badges;
   model.traverse(mesh => {
     if (!mesh.isMesh) return;
     const m = mesh.material;
+    if (mesh.name.startsWith('merManufacturerPlate_')) plate = mesh;
     mesh.castShadow = !m.transparent;
     mesh.receiveShadow = true;
     if (m.name.includes('InteriorA')) interior = mesh;
@@ -195,6 +197,15 @@ export function setupAMG(scene, model, gloves) {
   }
   positionEye();
 
+  // Use the actual plate centre with the same sprung-body transform as
+  // the driver. Keep the anchor aligned with the car, not the sloped plate.
+  const plateAnchor = new Group();
+  plate.geometry.computeBoundingBox();
+  plate.geometry.boundingBox.getCenter(plateAnchor.position);
+  car.worldToLocal(plate.localToWorld(plateAnchor.position));
+  car.add(plateAnchor);
+  body.attach(plateAnchor);
+
   const wheels = [];
   for (const end of ['Front', 'Rear']) {
     for (const side of ['L', 'R']) {
@@ -234,5 +245,5 @@ export function setupAMG(scene, model, gloves) {
       hub.rotateX(drive.travel / radius);
     }
   }
-  return { moveCar, driverAnchor, glass, toggleWheelDebug };
+  return { moveCar, driverAnchor, plateAnchor, glass, toggleWheelDebug };
 }

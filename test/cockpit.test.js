@@ -4,6 +4,7 @@ import test from 'node:test';
 import { Box3, Frustum, Group, MathUtils, Matrix4, Ray, Raycaster, Scene, Texture, Triangle, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { setupAMG } from '../src/amg.js';
+import { RearView } from '../src/camera/rearView.js';
 import { Chase } from '../src/chase.js';
 import { Cockpit } from '../src/cockpit.js';
 import { camera, cockpit, handling, rules, traffic, wind } from '../src/config.js';
@@ -291,7 +292,7 @@ test('cockpit scales speed, wind and pass pulse independently of the FOV slider'
   assert.ok(Math.abs(cam.fov - (cockpit.fovAtSpeed - 10)) < 1e-6);
 });
 
-test('cockpit retirement keeps visible NPCs at both road edges and clears them outside the frustum', async () => {
+test('cockpit retirement keeps the forward frustum and reserves rear traffic for look-back', async () => {
   const { moveCar, seat } = await loadRig();
   const chase = new Chase(camera, wind);
   const scene = new Scene();
@@ -326,8 +327,32 @@ test('cockpit retirement keeps visible NPCs at both road edges and clears them o
         assert.equal(visible, ahead === -5 || ahead === 700);
         run.step(dt, drive, traffic.sections.easy.flowSpeed / 3.6 * dt, dt, true);
         render(run.cars);
+        assert.equal(mesh.visible, visible || ahead === -40);
+        render(run.cars, run.forwardCutoff);
         assert.equal(mesh.visible, visible);
       }
+    }
+  }
+});
+
+test('mirror and full rear view follow the actual plate and clear the bumper', async () => {
+  const { scene, plateAnchor, moveCar } = await loadRig();
+  const rear = new RearView(plateAnchor);
+  const drive = Object.assign(rollingDrive(), { x: 0 });
+  for (const yaw of [0, 0.2, -0.2]) {
+    moveCar(Object.assign(drive, { yaw }), true);
+    scene.updateMatrixWorld();
+    const eye = rear.camera.getWorldPosition(new Vector3());
+    const expected = new Vector3(0, 0.464, 2.219).applyAxisAngle(new Vector3(0, 1, 0), -yaw);
+    assert.ok(eye.distanceTo(expected) < 0.01);
+    for (const mirror of [false, true]) {
+      const cam = rear.pose(mirror ? 644 / 140 : 16 / 9, mirror);
+      const ray = new Raycaster();
+      ray.setFromCamera({ x: 0, y: 0 }, cam);
+      ray.near = cam.near;
+      assert.ok(ray.ray.direction.z > 0.95);
+      assert.equal(ray.intersectObject(scene).length, 0);
+      assert.ok(new Vector3(0, 1.5, 75).project(cam).toArray().every(n => Math.abs(n) < 1));
     }
   }
 });

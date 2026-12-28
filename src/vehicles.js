@@ -3,11 +3,9 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { traffic } from './config.js';
+import { rearFadeStart } from './traffic.js';
+import { traffic, freeLook } from './config.js';
 import { types } from './scatter.js';
-
-const trim = new MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.36 });
-const tail = new MeshStandardMaterial({ color: 0x780008, emissive: 0xee0712, emissiveIntensity: 0.8 });
 
 // Three shared meshes per silhouette: paint, trim and lamps.
 function build(type) {
@@ -104,12 +102,35 @@ function build(type) {
 // capacity across frames, including when a whole class leaves the view.
 export function fleet(scene) {
   const paint = new MeshStandardMaterial({ metalness: 0.56, roughness: 0.29 });
+  const trim = new MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.36 });
+  const tail = new MeshStandardMaterial({ color: 0x780008, emissive: 0xee0712, emissiveIntensity: 0.8 });
+  // Opaque screen-door fade keeps depth, blur and all three instanced
+  // materials in sync without sorting or extra transparent draws.
+  const rear = { value: 0 }, fade = { value: 0 };
+  for (const material of [paint, trim, tail]) {
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, { rear, fade });
+      shader.vertexShader = 'varying float rearZ;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\n rearZ = instanceMatrix[3].z;');
+      shader.fragmentShader = 'varying float rearZ; uniform float rear, fade;\n' +
+        shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+          #include <clipping_planes_fragment>
+          if (rearZ > rear) {
+            float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            if (noise < smoothstep(rear, rear + fade, rearZ)) discard;
+          }`);
+    };
+  }
   const palette = traffic.models.paints.map(hex => new Color(hex));
   const pools = new Map(types.map(type => [type, { shapes: build(type), cars: [], meshes: [] }]));
   const matrix = new Matrix4();
-  return cars => {
+  return (cars, behind = Infinity) => {
+    rear.value = rearFadeStart();
+    fade.value = Math.max(1, freeLook.fadeDistance);
     for (const pool of pools.values()) pool.cars.length = 0;
-    for (const car of cars) pools.get(car.type).cars.push(car);
+    for (const car of cars) {
+      if (car.ahead >= -behind) pools.get(car.type).cars.push(car);
+    }
     for (const pool of pools.values()) {
       const count = pool.cars.length;
       if (count > (pool.meshes[0]?.instanceMatrix.count ?? 0)) {

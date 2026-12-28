@@ -1,57 +1,50 @@
 import './pauseMenu.css';
 
-export function pauseMenu(settings, restart, onPause) {
+export function pauseMenu(settings, game, returnToMenu) {
   const overlay = document.getElementById('pause');
   const menu = document.getElementById('pause-menu');
   const panel = document.getElementById('settings');
   const buttons = [...menu.querySelectorAll('button')];
-  const openSettings = document.getElementById('open-settings');
+  const configure = document.getElementById('open-settings');
 
-  function pause() {
-    if (!overlay.hidden) return;
+  function sync() {
+    panel.hidden = true;
+    menu.hidden = false;
+    overlay.hidden = !game.paused;
+    if (game.paused) buttons[0].focus();
+  }
+
+  function openSettings() {
     overlay.hidden = false;
-    onPause(true);
-    buttons[0].focus();
-  }
-
-  function resume() {
-    overlay.hidden = true;
-    onPause(false);
-  }
-
-  function back() {
-    restart();
-    resume();
+    menu.hidden = true;
+    settings.open();
   }
 
   function closeSettings() {
-    panel.hidden = true;
-    menu.hidden = false;
-    openSettings.focus();
+    sync();
+    if (game.paused) configure.focus();
+    else returnToMenu();
   }
 
-  document.getElementById('continue').addEventListener('click', resume);
-  document.getElementById('back').addEventListener('click', back);
-  openSettings.addEventListener('click', () => {
-    menu.hidden = true;
-    settings.open();
-  });
+  document.getElementById('continue').addEventListener('click', () => game.resume());
+  document.getElementById('back').addEventListener('click', () => game.toMenu());
+  configure.addEventListener('click', openSettings);
   document.getElementById('close-settings').addEventListener('click', closeSettings);
 
-  window.addEventListener('blur', pause);
+  window.addEventListener('blur', () => game.pause());
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pause();
+    if (document.hidden) game.pause();
   });
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       event.preventDefault();
       if (event.repeat) return;
-      if (overlay.hidden) pause();
-      else if (!panel.hidden) closeSettings();
-      else resume();
+      if (!panel.hidden) closeSettings();
+      else if (game.paused) game.resume();
+      else game.pause();
       return;
     }
-    if (overlay.hidden || menu.hidden) return;
+    if (!game.paused || menu.hidden) return;
     const index = buttons.indexOf(document.activeElement);
     if (event.key === 'Enter') {
       event.preventDefault();
@@ -63,5 +56,5 @@ export function pauseMenu(settings, restart, onPause) {
     }
   });
 
-  return { get paused() { return !overlay.hidden; } };
+  return { sync, openSettings };
 }

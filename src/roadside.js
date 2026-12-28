@@ -58,6 +58,9 @@ export function buildRoadside(world, edge) {
   const stone = new MeshStandardMaterial({ roughness: 0.95 });
   const cube = new BoxGeometry();
   function batch(name, parts, geometry, material) {
+    // Two copies of the same stations in each draw keep the 400 m
+    // pattern continuous on both sides of the player.
+    parts = parts.concat(parts.map(([x, y, s, ...rest]) => [x, y, s + loop, ...rest]));
     const mesh = new InstancedMesh(geometry, material, parts.length);
     mesh.name = name;
     mesh.frustumCulled = false; // Each batch spans the entire visible road.
@@ -78,11 +81,11 @@ export function buildRoadside(world, edge) {
     batch('Lamps', lamps, cube, new MeshStandardMaterial({ emissive: 0xffffff, emissiveIntensity: 6 })),
   ];
 
-  // Scroll with the rails. Rebase only at a dash boundary, wrapping behind
-  // the camera to beyond 360 m where the existing fog masks the join.
+  // Rebase only at a dash boundary, deep in fog in either direction.
   let lastBase;
   return (distance, phase, enabled = true) => {
     const base = distance - phase;
+    const offset = 3 * loop - base % (2 * loop);
     for (const { mesh, stations } of batches) {
       mesh.visible = enabled;
       if (!enabled) continue;
@@ -91,7 +94,7 @@ export function buildRoadside(world, edge) {
       const matrices = mesh.instanceMatrix;
       for (let i = 0; i < mesh.count; i++) {
         const s = stations[i];
-        matrices.array[i * 16 + 14] = 20 - ((s + 20 - base % loop + loop) % loop);
+        matrices.array[i * 16 + 14] = loop - ((s + offset) % (2 * loop));
       }
       matrices.needsUpdate = true;
       mesh.boundingSphere = null;

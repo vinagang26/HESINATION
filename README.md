@@ -21,7 +21,7 @@ Number shortcuts also work on the numeric keypad.
 | Q / E | Shift down / up in Manual. |
 | M | Mute or restore sound. |
 | C | Switch between chase and cockpit views. |
-| R | Restart after the crash delay. |
+| R | Retry immediately after capture or after the crash delay. |
 | Esc | Pause, return from Settings to the pause menu, or resume. |
 | ↑ / ↓ and Enter | Select and activate a pause menu item. Continue resumes the run. Back starts a fresh run. |
 | U | Hide or show the HUD. |
@@ -80,8 +80,15 @@ While the **F** guide is visible, **7** toggles the high-speed effect without
 changing saved settings.
 
 Press **M** to mute or unmute all sound. Audio starts with the first driving
-key or click. **SFX volume** adjusts the gearbox and limiter pops.
+key or click. **SFX volume** adjusts the gearbox, limiter pops and police siren.
 Passing with less than 0.3 m of side clearance gives the camera a small kick.
+
+Every run starts with one police star and a 60 m lead. The **COP** readout
+shows the bumper gap and whether it is closing or opening. Stars rise with
+score and last until retry. A scored pass within 0.8 m slows the cop by
+40 km/h for 1.5 seconds. Another tight pass refreshes that time.
+Stay under 3 m for 0.8 seconds and the run ends with **NHẬP KHO**.
+At five stars the cop reaches 370 km/h, so even tight passes only buy time.
 
 Close by at least 15 km/h and pass within one metre to score when your
 rear bumper clears the other vehicle. Each pass earns 100 points plus up
@@ -265,6 +272,7 @@ nothing about whether a driver can stay in that lane through the next turn.
 - `main.js` starts the game and coordinates frames. `clock.js` schedules simulation steps. `input.js` tracks driving keys.
 - `config.js` defines tuning defaults. `settings.js` connects preferences to controls and storage.
 - `drive.js` simulates handling and gears. `scoring.js` tracks awards and streaks. `sound.js` synthesizes driving audio.
+- `police/` tracks the gap and stars, steers the non-colliding cop model and synthesizes its siren. Tune the chase in `config.js` under `police`.
 - `traffic.js` runs traffic and collisions. `sections.js` schedules difficulty. `vehicles.js` renders the fleet.
 - `path.js` plans forks. `scatter.js` places traffic and checks visibility. `pathOverlay.js` draws routes.
 - `highway.js` builds the road. `roadside.js` adds scenery. `lighting.js` sets up rendering and lights.

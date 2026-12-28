@@ -1,4 +1,4 @@
-import { scoring } from './config.js';
+import { police, scoring } from './config.js';
 
 const byId = id => document.getElementById(id);
 const speed = byId('speed'), score = byId('score'), streak = byId('streak');
@@ -33,7 +33,9 @@ export async function loadCluster(config) {
   ]);
   const { width, height } = panel.viewBox.baseVal;
   cluster.style.aspectRatio = width + ' / ' + height;
-  byId('instruments').setAttribute('viewBox', panel.getAttribute('viewBox'));
+  for (const svg of [byId('instruments'), byId('rear-mirror').querySelector('svg')]) {
+    svg.setAttribute('viewBox', panel.getAttribute('viewBox'));
+  }
   byId('panel-edge').setAttribute('d', panel.querySelector('path').getAttribute('d'));
   byId('kmh').replaceChildren(...reference.querySelector('#kmh').children);
   glyphs.push(...digits.map(svg => svg.querySelector('path').getAttribute('d')));
@@ -58,7 +60,7 @@ export function configureCluster(config) {
     blur: panel.blur, saturation: panel.saturation, darkness: panel.darkness,
     'flat-darkness': panel.flatDarkness, 'border-opacity': panel.borderOpacity,
   };
-  for (const [key, value] of Object.entries(properties)) cluster.style.setProperty('--' + key, value);
+  for (const [key, value] of Object.entries(properties)) byId('hud').style.setProperty('--' + key, value);
   tick.setAttribute('stroke-width', arc.tickWidth);
   lastTick = undefined;
 }
@@ -116,7 +118,42 @@ function duration(seconds) {
   return Math.floor(tenths / 600) + ':' + ((tenths % 600) / 10).toFixed(1).padStart(4, '0');
 }
 
-export function showHUD(drive, run, canRestart, best) {
+const stars = byId('police-stars'), pulse = byId('police-pulse'), caught = byId('caught');
+let lastStars;
+
+function showPolice(cop, run) {
+  caught.hidden = !cop.caught;
+  if (cop.caught) write(byId('caught-score'), 'Score ' + points.format(run.score));
+  write(byId('cop-distance'), 'Cop ' + Math.round(cop.gap) + ' m');
+  write(byId('cop-trend'), cop.trend < 0 ? 'Closing' : cop.trend > 0 ? 'Opening' : 'Steady');
+  const gain = byId('cop-gain');
+  const active = cop.delay > 0 || cop.recovery > 0;
+  gain.classList.toggle('active', active);
+  if (active) write(gain, '+' + Math.round(cop.savedM) + 'm');
+  stars.style.top = police.stars.top;
+  stars.style.right = police.stars.right;
+  if (lastStars !== cop.stars) {
+    stars.setAttribute('aria-label', cop.stars + ' of 5 police stars');
+    for (const [index, star] of Array.from(stars.children).entries()) {
+      star.classList.toggle('earned', index < cop.stars);
+      if (lastStars !== undefined && index >= lastStars && index < cop.stars) {
+        star.animate({ opacity: [1, 0.45, 1] }, 300);
+      }
+    }
+    lastStars = cop.stars;
+  }
+
+  const near = cop.gap < police.pulseRangeM && !run.hit && !cop.caught;
+  pulse.hidden = !near;
+  if (near) {
+    const wave = Math.sin(run.time * Math.PI * 4);
+    pulse.style.opacity = 0.22 * (1 - cop.gap / police.pulseRangeM) * Math.abs(wave);
+    pulse.classList.toggle('blue', wave < 0);
+  }
+}
+
+export function showHUD(drive, run, canRestart, best, cop) {
+  showPolice(cop, run);
   const mode = run.clock.forced ?? 'auto';
   if (mode !== selected) {
     for (const hint of modes) hint.classList.toggle('selected', hint.dataset.mode === mode);
@@ -134,14 +171,17 @@ export function showHUD(drive, run, canRestart, best) {
   while (rewards.childElementCount > popups.length) rewards.lastChild.remove();
   for (const [i, popup] of popups.entries()) {
     const line = rewards.children[i] ?? rewards.appendChild(document.createElement('div'));
-    const label = popup.type === 'paint' ? 'Trading paint' : 'Near miss';
-    write(line, label + ' +' + points.format(popup.points));
+    write(line, 'Near miss +' + points.format(popup.points));
     line.style.opacity = Math.min(1, (popup.until - seconds) / 0.15);
   }
+  const elapsed = Math.floor(best?.seconds ?? 0);
+  const record = best ? 'BEST ' + points.format(best.score) + ' · '
+    + Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0') : 'BEST —';
+  write(byId('live-best'), record);
   crash.hidden = !canRestart;
   if (canRestart) {
     write(byId('result'), 'Score ' + points.format(total) + ' · Time ' + duration(seconds));
-    write(byId('best'), best ? 'Best ' + points.format(best.score) + ' · Time ' + duration(best.seconds) : 'Best —');
+    write(byId('best'), record);
     write(byId('rate'), points.format(pointsPerMinute) + ' points per minute');
   }
 }
