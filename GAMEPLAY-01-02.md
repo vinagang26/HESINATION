@@ -96,4 +96,25 @@ GAMEPLAY_SECONDS=360 SCENARIO=launch,delay100 node scripts/gameplay.js
 
 First tuning values are `traffic.easyBendShare` (0.7), `traffic.openSpacings` (2) and `traffic.fullThrottleMargin` (0.28 m). They affect newly planned groups. Restart for a fresh comparison.
 
+## Sector design agreed after playtesting
+
+The build measured above still cycles through Easy, Medium and Hard and
+protects a continuous full-throttle route. The player followed the line for
+several minutes at one star. Two-car threads felt rewarding but scarce
+outside Hard, where easier routes were always available. Transitions felt natural.
+
+For the next traffic iteration, define sectors by density and braking demand.
+Keep difficulty selection separate.
+
+| Sector | Driving focus |
+| --- | --- |
+| Flat Out | Sustain speed, spot high-speed threads and eventually time nitro. |
+| Medium Dense | Read staggered traffic early and choose between threading, lifting and braking. |
+| Dense | Weave and brake. Sometimes threading preserves speed while braking opens a safer route. Occasionally an earlier choice commits the driver to a readable thread. |
+
+Auto should vary sector order semi-randomly, independently of player performance
+and police. Dense can lead to either Flat Out or Medium Dense. Preserve natural
+joins and manual selection of each sector for practice. Timing and encounter
+frequency still need playtesting. Distance scoring remains in Milestone 04.
+
 Double-click play.command
