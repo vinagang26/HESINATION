@@ -43,7 +43,6 @@ export class GameState {
     return this.paused && this.#enter('PLAYING');
   }
 
-  // Shared by pause Back and a future end-screen Menu action.
   toMenu() {
     if (!this.paused && this.state !== 'END') return false;
     this.restartAt = Infinity;

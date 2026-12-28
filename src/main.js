@@ -337,6 +337,31 @@ async function start() {
   status.remove();
   hud.hidden = false;
   renderer.setAnimationLoop(frame);
+  if (import.meta.env.DEV && window.parent !== window && location.search === '?compare') {
+    const origin = 'http://127.0.0.1:5173';
+    const report = screen => window.parent.postMessage({ screen }, origin);
+    window.addEventListener('message', event => {
+      if (event.source !== window.parent || event.origin !== origin) return;
+      const screen = event.data?.preview;
+      if (!['menu', 'crash', 'caught'].includes(screen)) return;
+      game.toMenu();
+      if (screen !== 'menu') {
+        game.play();
+        game.skip();
+        run.scoring.score = 12840;
+        run.scoring.seconds = 94;
+        best = { score: 17420, seconds: 122 };
+        cop.caught = screen === 'caught';
+        if (!cop.caught) run.hit = true;
+        game.end(screen, 0, 0);
+      }
+      requestAnimationFrame(() => {
+        const panel = document.getElementById(screen === 'menu' ? 'main-menu' : screen);
+        if (panel.getClientRects().length) report(screen);
+      });
+    });
+    report('ready');
+  }
 }
 
 start().catch(error => {

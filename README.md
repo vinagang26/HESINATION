@@ -114,8 +114,9 @@ The `pass` event carries `{ points, clearance, speed }` in `event.detail`,
 with metres and player km/h. The `paint` event carries `{ points }`.
 The `streakStarted` and `streakBroken` events have no payload.
 
-A crash freezes the view. After 0.6 seconds, press **R**
-to start a fresh run. **P** toggles the current pattern, including on the
+A crash freezes the view. After 0.6 seconds, click **R Restart** or press **R**
+to start a fresh run. Click **Menu** to return to the main menu.
+**P** toggles the current pattern, including on the
 crash frame. **L** shows the planned routes. For a full-throttle run, hold
 **W** and steer along **blue** from the approach through each fork. On the
 other routes, orange marks braking. The lines rejoin near lane centres,

@@ -50,6 +50,8 @@ export function mainMenu(game, settings, audio) {
     audio.setPaused(false);
     audio.unlock();
   }
+  document.getElementById('crash-restart').addEventListener('click', () => game.restart(performance.now()));
+  document.getElementById('crash-menu').addEventListener('click', () => game.toMenu());
   play.addEventListener('click', () => {
     if (audio.paused) unlock();
     game.play();

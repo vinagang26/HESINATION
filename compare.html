@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HESINATION · Theme comparison</title>
+<style>
+*{box-sizing:border-box}body{background:#090a0e;color:#fafaff;font:14px system-ui;margin:0;padding:2vw}
+header,nav,main,figcaption{display:flex;align-items:center;justify-content:space-between;gap:1vw}
+header{flex-wrap:wrap;border-bottom:1px solid #30323a;padding-bottom:18px}
+b{font:bold italic 21px Arial;letter-spacing:-1px}
+button{font:inherit;color:#b8bac6;background:none;border:1px solid #393b46;border-radius:6px;padding:9px 16px;cursor:pointer}
+button[aria-pressed=true]{color:#111;background:white}
+main{min-height:75vh}figure{margin:0;flex:1;min-width:0}
+figcaption{margin-bottom:12px;font-weight:600}small,footer{color:#999dab;font-weight:400}
+iframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:black;pointer-events:none}
+</style>
+<header><b>HESINATION</b><nav>
+<button value="menu">1　Main menu</button><button value="crash">2　Crash</button><button value="caught">3　NHẬP KHO</button>
+</nav></header>
+<main>
+<figure><figcaption>A　Minimalist <small>Loading…</small></figcaption><iframe inert title="Minimalist"></iframe></figure>
+<figure><figcaption>B　Liquid Chrome <small>Loading…</small></figcaption><iframe inert title="Liquid Chrome"></iframe></figure>
+</main>
+<footer>Press 1, 2 or 3 to change both views. Sample results only.</footer>
+<script type="module">
+const frames = [...document.querySelectorAll('iframe')];
+const buttons = [...document.querySelectorAll('button')];
+let preview = 'menu';
+function send(frame) {
+  frame.contentWindow.postMessage({preview}, new URL(frame.src).origin);
+}
+window.onmessage = event => {
+  const frame = frames.find(f => f.contentWindow === event.source);
+  if (!frame || event.origin !== new URL(frame.src).origin) return;
+  if (event.data?.screen === 'ready') send(frame);
+  if (event.data?.screen === preview) frame.parentElement.querySelector('small').textContent =
+    buttons.find(b => b.value === preview).textContent.slice(2);
+};
+frames.forEach((frame,i) => frame.src = 'http://127.0.0.1:' + (5173+i) + '/?compare');
+for (const button of buttons) button.onclick = () => {
+  preview = button.value;
+  buttons.forEach(b => b.setAttribute('aria-pressed', b === button));
+  frames.forEach(send);
+};
+window.onkeydown = e => buttons[Number(e.key)-1]?.click();
+buttons[0].click();
+</script>

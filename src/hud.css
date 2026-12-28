@@ -189,7 +189,16 @@ body:has(#caught:not([hidden])) canvas { opacity: 0.38; }
 @keyframes limiter { from { opacity: 1; } to { opacity: var(--flash); } }
 #score { font-size: clamp(24px, 3vw, 54px); }
 #rewards { margin-bottom: 0.5em; }
-#crash .label { margin-top: 1em; }
+.crash-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.6em;
+}
+.crash-actions button {
+  pointer-events: auto;
+  padding: 0.75em;
+}
+.crash-actions button:active { opacity: 1; }
 
 button, fieldset, legend, input {
   margin: 0;
