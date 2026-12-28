@@ -112,9 +112,29 @@ Keep difficulty selection separate.
 | Medium Dense | Read staggered traffic early and choose between threading, lifting and braking. |
 | Dense | Weave and brake. Sometimes threading preserves speed while braking opens a safer route. Occasionally an earlier choice commits the driver to a readable thread. |
 
-Auto should vary sector order semi-randomly, independently of player performance
-and police. Dense can lead to either Flat Out or Medium Dense. Preserve natural
-joins and manual selection of each sector for practice. Timing and encounter
-frequency still need playtesting. Distance scoring remains in Milestone 04.
+### Milestone 02, iteration 2 · Planned
+
+Auto starts in Flat Out or Medium Dense. Vary sector lengths by road distance,
+with enough time at speed to recognise each rhythm without a label. Choose
+semi-randomly, allowing repeats and direct transitions in either direction
+between Flat Out and Dense. Blend every join. Keep selection independent of
+performance and police. A future director is deferred. Keep 0 for Auto and
+1–3 for individual sectors, remove Mix and show sector names only in debug.
+
+Vary individual civilian speeds and thread clearances. Initial targets for
+two-car threading opportunities are one every 8–15 seconds in Flat Out,
+5–10 in Medium Dense and 3–7 in Dense, averaged across runs. Allow an early
+decision to commit the driver to a thread in Medium Dense with more room
+for correction than in Dense.
+
+Dense can require braking even on the best line. Let the formation dictate
+the speed reduction without a fixed floor. Give drivers time to see the
+hazard, decide and brake with the existing car in both views. The 60–70%
+realism goal describes the intended feel. Validate it through playtesting.
+
+Add a circular bottom-left minimap in this iteration. Colour the road by
+traffic ahead so players can anticipate congestion within a sector. Follow
+[the minimap palette](THEME.md). Keep the road readable without the map.
+Distance scoring stays in Milestone 04 and physical police judgement in 05.
 
 Double-click play.command
