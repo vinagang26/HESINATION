@@ -4,6 +4,13 @@ import { Traffic } from '../src/traffic.js';
 import { rollingDrive, sampleHz } from '../src/path.js';
 
 const seeds = Number(process.env.TRAFFIC_SEEDS ?? 200);
+// Process-local diagnostic only. Both Drive and the planner must see the
+// same ceiling or the first physics tick will clamp the run back to 325.
+if (process.env.TRAFFIC_KMH) {
+  const kmh = Number(process.env.TRAFFIC_KMH);
+  if (![325, 400].includes(kmh)) throw Error('TRAFFIC_KMH must be 325 or 400');
+  handling.topSpeedKmh = kmh;
+}
 const hz = 120;
 const dt = 1 / hz;
 const { box, container, bus } = traffic.vehicles;
@@ -39,6 +46,7 @@ for (const stress of capacity ? [false] : [false, true]) {
     if (process.env.SECTION && process.env.SECTION !== (name ?? 'auto')) continue;
     for (const fast of capacity ? [true] : [true, false]) {
       let late = 0, encounters = 0, hits = 0, errors = 0, count = 0, metres = 0, heavy = 0, trucks = 0, right = 0;
+      let offPace = 0;
       let checked = 0, rejected = 0, forks = 0, overlaps = 0, min = Infinity, separated = 0;
       const gaps = [], within = [], rests = [];
       let omitted = 0;
@@ -96,6 +104,7 @@ for (const stress of capacity ? [false] : [false, true]) {
                 chaseX = drive.x + (chaseX - drive.x) * Math.exp(-dt / camera.followTime);
                 run.step(dt, drive, drive.distance - before);
                 if (run.hit) break;
+                if (fast && Math.abs(drive.speed * 3.6 - handling.topSpeedKmh) > 1e-6) offPace++;
                 const lane = [];
                 for (const c of run.cars) {
                   const a = lane[c.lane];
@@ -136,12 +145,12 @@ for (const stress of capacity ? [false] : [false, true]) {
       const median = gaps.length % 2 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2;
       const mode = capacity ? 'capacity' : stress ? 'stress' : 'normal';
       console.log(mode, name ?? 'auto', fast ? 'fast' : 'guided', JSON.stringify({
-        late, encounters, hits, errors, overlaps, forks, count, density: fmt(count * 100 / metres),
+        kmh: handling.topSpeedKmh, offPace, late, encounters, hits, errors, overlaps, forks, count, density: fmt(count * 100 / metres),
         heavy: fmt(heavy / count), right: fmt(right / trucks), min: fmt(min), median: fmt(median),
         within: mean(within), rests: mean(rests), omitted, gaps: gaps.length,
         separated: fmt(separated / forks), checked, rejected, rejection: fmt(rejected / checked),
       }));
-      if (late || hits || errors || overlaps) process.exitCode = 1;
+      if (late || hits || errors || overlaps || offPace) process.exitCode = 1;
     }
   }
 }

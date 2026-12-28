@@ -440,12 +440,19 @@ export const traffic = {
   headwaySigma: 0.32,      // Standard deviation of the natural log of following time.
   revealSeconds: 0.8,      // Minimum warning before first possible bumper contact.
   revealReserve: 0.05,     // Extra seconds for sampling and exit drift between branches.
+  panelWindow: 0.3,        // Keep the rear panel in sight this long after the warning.
   labelHeight: 0.55,       // Metres above the roof for the L overlay.
   labelScale: 0.03,        // Label height per metre of distance in the debug view.
   overlaySeconds: 2.2,     // Seconds of road shown ahead at maximum closing speed.
   firstMetres: 68,         // Minimum clear approach on a fresh run.
   viewDistance: 281,       // Metres of planned traffic to keep ahead of the driver.
-  fullThrottleMargin: 0.2, // Minimum planned side clearance on the extra line.
+  fullThrottleMargin: 0.28, // Minimum planned side clearance on the extra line.
+  easyBendShare: 0.7,      // Chance to approach an outer divider on an Easy candidate.
+  easyBendMetres: 1.2,     // Minimum outward shift of the steering target.
+  easyBendVariation: 0.45, // Additional random shift in metres.
+  easyTimingSpread: 0.6,   // Range of crossing times and initial waits in seconds.
+  openSpacings: 2,         // Mean vehicle spacings before a long gap costs a layout.
+  passPreference: 1,       // Layout cost when no natural pass skirts the fast line.
   laneOffset: 0.5,         // Maximum metres from lane centre.
   mirrorSpace: 0.1,        // Reserve on either side inside the lane, metres.
   joinBuffer: 14,          // End reserve for the longest body and a turning player.

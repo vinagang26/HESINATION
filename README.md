@@ -83,12 +83,13 @@ Press **M** to mute or unmute all sound. Audio starts with the first driving
 key or click. **SFX volume** adjusts the gearbox, limiter pops and police siren.
 Passing with less than 0.3 m of side clearance gives the camera a small kick.
 
-Every run starts with one police star and a 60 m lead. The **COP** readout
+Every run starts with one police star and a 70 m lead. The **COP** readout
 shows the bumper gap and whether it is closing or opening. Stars rise with
 score and last until retry. A scored pass within 0.8 m slows the cop by
-40 km/h for 1.5 seconds. Another tight pass refreshes that time.
-Stay under 3 m for 0.8 seconds and the run ends with **NHẬP KHO**.
-At five stars the cop reaches 370 km/h, so even tight passes only buy time.
+40–60 km/h for 1.5 seconds. Another tight pass refreshes that time.
+**NHẬP KHO** requires 0.8 consecutive seconds under 3 m. The cruiser must
+be visible, overlap the player's width and have a clear path between bumpers.
+Breaking any condition resets the hold. At five stars the cop reaches 380 km/h.
 
 Close by at least 15 km/h and pass within one metre to score when your
 rear bumper clears the other vehicle. Each pass earns 100 points plus up
@@ -133,8 +134,8 @@ The overlays and manual selection persist across restarts.
 
 The default cycle runs Easy → Medium → Hard → Easy. The timer counts active
 play time even below the flow speed. Hard starts are 30–60 seconds apart.
-Density and clearance blend around boundaries. Each stretch moves at its own
-speed. A faster follower matches the vehicle ahead before it can consume
+Density and clearance blend around boundaries. The first Easy group after
+Hard runs at 120 km/h before returning to 140. A faster follower matches the vehicle ahead before it can consume
 the reserved bumper gap.
 
 **1**, **2** and **3** lock a section for practice. **4** selects Mix. Each
@@ -150,17 +151,19 @@ lengths to get the centre spacing. The group continues across junctions.
 If a car would block a route or hide a hazard, the generator tries other
 gaps and positions. Removing an unsafe placement can leave a longer opening
 than the sampled interval. A route separator is preferred when space permits.
-The old divider and edge deadlines no longer force extra traffic into gaps.
+Among clear layouts the planner favours a passing option, varied lane
+openings and fewer long gaps. It never reads score, stars or the cruiser.
 
 The planner runs the driving simulation for each line. Easy has three guided
 lines with 1 m side clearance. Medium and Hard have two with 0.6 m and 0.4 m
 respectively, and braking cues roughly every five and two seconds. The blue
-full-throttle line follows the middle crossing in Easy and has a 20 cm
-planning margin elsewhere. The lines rejoin near lane centres.
+full-throttle line varies the Easy crossing and sometimes bends toward
+the outer divider. It has a 28 cm planning margin across sections.
 
 Visibility uses rays to the centre of the rear roofline against 3D vehicle
 boxes. It checks both the lagging chase camera and offset cockpit eye on
 the planned lines at least 0.8 seconds before possible bumper contact.
+Three more samples check the rear panel behind tall vehicles over the next 0.3 seconds.
 The surviving steering inputs already include lateral acceleration, turn-in,
 speed fade and yaw. This checks the planned approaches, without assuming the
 player can recover from any missed turn. Collision itself remains 2D.
@@ -222,6 +225,12 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 
 ## Traffic checks and benchmarks
 
+See [the gameplay report](GAMEPLAY-01-02.md) for matched seeds, measurement
+definitions and playtest cases. Run `SURVEY=full node scripts/gameplay.js`
+for pursuit, recovery, sight and traffic measurements. Use
+`TRAFFIC_KMH=400 node scripts/traffic.js` for the higher-speed planner
+stress test. This override lives only in the benchmark process.
+
 Run `node scripts/traffic.js` for 200 seeds per mode at default settings
 and again with 70% of each section margin and 125% of its density target.
 It replays the full-throttle and guided paths at 120 Hz, checks live gaps
@@ -239,14 +248,14 @@ stress run uses narrower margins and can fit more traffic.
 
 | Section | Capacity per 100 m | Default per 100 m | Stress per 100 m | Minimum / median bumper gap | Heavy share | Visibility rejections |
 | --- | --- | --- | --- | --- | --- | --- |
-| Easy | 2.36 | 2.09 | 2.41 | 30.0 / 158.0 m | 5.0% | 18.5% |
-| Medium | 4.19 | 3.86 | 4.22 | 20.0 / 81.8 m | 7.9% | 43.0% |
-| Hard | 5.15 | 4.66 | 5.15 | 12.0 / 69.8 m | 11.9% | 56.2% |
+| Easy | 2.32 | 2.10 | 2.38 | 30.0 / 153.4 m | 4.9% | 16.4% |
+| Medium | 4.12 | 3.86 | 4.17 | 20.0 / 82.8 m | 8.1% | 51.1% |
+| Hard | 4.87 | 4.60 | 4.98 | 12.5 / 69.3 m | 12.0% | 68.3% |
 
 Retries favour sites that leave all routes open. Accepted within-group gaps
-averaged 2.33, 1.76 and 1.65 seconds. At default settings, omitted placements
-left openings above the usual rest window in 741 of 5,440 Easy gaps, 446 of
-4,096 Medium gaps and 597 of 3,040 Hard gaps. The metre floors held throughout.
+averaged 2.37, 1.76 and 1.59 seconds. At default settings, omitted placements
+left openings above the usual rest window in 735 of 5,419 Easy gaps, 489 of
+4,063 Medium gaps and 686 of 2,998 Hard gaps. The metre floors held throughout.
 
 Run `node scripts/straight.js` to compare straight driving from the normal
 200 km/h start, straight driving along the three dividers and both edges

@@ -118,6 +118,12 @@ export class Traffic {
       const profile = this.clock.forced === 'mix'
         ? this.clock.shuffle(this.random, prev?.profile.name)
         : this.clock.at(offset + lead + 0.02);
+      // Faster leaders are already pulling away while the new group is
+      // still far ahead. Split the 100 -> 140 km/h step over two groups
+      // so the return to cruising doesn't open a hole across every lane.
+      if (!this.clock.forced && prev?.profile.name === 'hard' && profile.name === 'easy') {
+        profile.flowSpeed = (prev.profile.flowSpeed + profile.flowSpeed) / 2;
+      }
       const flow = flowKmh(profile) / 3.6;
       if (flow >= handling.topSpeedKmh / 3.6 || (!prev && player.speed <= flow)) return;
       if (!prev) this.reference = flow;

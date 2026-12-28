@@ -57,9 +57,17 @@ function fullThrottle(random, player, previous, plan, entry, merge, lead) {
   const path = new Route(previous?.drive ?? player, previous?.at ?? plan.start, plan.profile);
   const until = plan.seconds + 1;
   if (plan.profile.routes === 3) {
-    // Follow the middle crossing by distance, even after a faster approach.
-    const turn = plan.paths[1].points.find(p => p.target === merge);
-    path.hold(entry, until, turn.at);
+    // Keep the relaxed middle route, but vary where the fast line crosses.
+    // Sometimes approach the outside divider before cutting back through
+    // the middle. The other three lines retain their full cruising margins.
+    const middle = plan.paths[1].points;
+    const turn = middle.findIndex(p => p.target === merge);
+    const jitter = Math.round((random() - 0.5) * traffic.easyTimingSpread * sampleHz);
+    const crossing = middle[Math.max(0, Math.min(middle.length - 1, turn + jitter))].at;
+    path.hold(entry, lead + random() * traffic.easyTimingSpread, crossing);
+    const bend = random() < traffic.easyBendShare
+      ? Math.sign(entry) * (traffic.easyBendMetres + random() * traffic.easyBendVariation) : 0;
+    path.hold(entry + bend, until, crossing);
   } else {
     path.hold(entry, lead);
     const x = path.drive.x;
@@ -149,6 +157,10 @@ export function fork(random, player, start, profile, lead, duration, previousFas
     }
     path.hold(merge, lead + duration);
     if (Math.abs(path.drive.x - merge) > 0.23) return null;
+    // Opposite doglegs can put the two cars on the same line at different
+    // times despite distant waypoints. Require an actual split before merge.
+    const left = paths.at(-1);
+    if (left && !path.points.some((p, i) => p.x - left.points[i].x > rules.playerWidth)) return null;
     paths.push(path);
   }
   // Steering reduces forward travel slightly. Use the average so neither

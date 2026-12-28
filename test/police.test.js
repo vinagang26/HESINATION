@@ -4,12 +4,14 @@ import { handling, police, rules, traffic } from '../src/config.js';
 import { laneCenters } from '../src/highway.js';
 import { rollingDrive } from '../src/path.js';
 import { Scoring } from '../src/scoring.js';
-import { CopAI, copLength } from '../src/police/copAI.js';
+import { CopAI, copLength, copWidth } from '../src/police/copAI.js';
 import { starsFor } from '../src/police/stars.js';
 import { copModel } from '../src/police/copModel.js';
 import { Box3, Scene } from 'three';
 
 const dt = 1 / 120;
+const level = police.levels[1];
+const steps = Math.round(level.catchHoldSeconds / dt);
 function pursuit(score = 0) {
   const scoring = new Scoring();
   scoring.score = score;
@@ -58,6 +60,29 @@ test('only needle passes can open the gap, including during launch', () => {
   }
 });
 
+test('flat out without passes, stopping just across a divider cannot defeat pursuit', () => {
+  // At 325 a half-second tap finishes 2.33 m from the starting lane centre.
+  // The old lane preference kept the cruiser there even at zero gap.
+  for (const direction of ['left', 'right']) for (const steerTicks of [0, 60, 72, 96]) {
+    const { drive, run, cop, scoring } = pursuit();
+    drive.speed = handling.topSpeedKmh / 3.6;
+    drive.throttle = 1;
+    const start = drive.x;
+    const closing = (police.levels[1].topSpeedKmh - handling.topSpeedKmh) / 3.6;
+    const approach = Math.floor((cop.gap - police.levels[1].catchGapM) / closing / dt);
+    for (let i = 0; !cop.caught && i < approach + steerTicks + 3 * steps; i++) {
+      const before = drive.distance;
+      const turning = i >= approach - 120 && i < approach - 120 + steerTicks;
+      drive.step(dt, { gas: true, [direction]: turning });
+      cop.step(dt, drive.distance - before, drive.x, run);
+      if (cop.held) assert.ok(Math.abs(cop.x - drive.x) < (rules.playerWidth + copWidth) / 2);
+    }
+    if (steerTicks) assert.ok(Math.abs(start - drive.x) > (rules.playerWidth + copWidth) / 2);
+    assert.equal(scoring.score, 0);
+    assert.equal(cop.caught, true);
+  }
+});
+
 test('needle loss scales, holds for 1.5 s and smoothly recovers without stacking', () => {
   const { cop, scoring, tick } = pursuit();
   tick(325, 240);
@@ -88,10 +113,8 @@ test('a tight needle can open the gap even at five stars', () => {
 
 test('hold is consecutive and strictly below the threshold, and a crash wins a tie', () => {
   const { cop, tick, run } = pursuit();
-  const level = police.levels[1];
   cop.cruise = level.topSpeedKmh / 3.6;
   cop.gap = level.catchGapM - 1;
-  const steps = Math.round(level.catchHoldSeconds / dt);
   tick(level.topSpeedKmh, steps - 1);
   assert.equal(cop.caught, false);
   cop.gap = level.catchGapM;
@@ -103,7 +126,10 @@ test('hold is consecutive and strictly below the threshold, and a crash wins a t
   run.hit = {};
   tick(0);
   assert.equal(cop.caught, false);
+  assert.equal(cop.held, 0);
   run.hit = null;
+  tick(level.topSpeedKmh, steps - 1);
+  assert.equal(cop.caught, false);
   tick(level.topSpeedKmh);
   assert.equal(cop.caught, true);
   const gap = cop.gap;
@@ -111,26 +137,84 @@ test('hold is consecutive and strictly below the threshold, and a crash wins a t
   assert.equal(cop.gap, gap);
 });
 
-test('lane avoidance and a fully blocked road never affect speed, gap or other cars', () => {
+test('a blocked lane changes the steering target without moving civilians', () => {
   const { cop, drive, tick, run } = pursuit();
-  const free = pursuit();
   const truck = x => Object.freeze({ x, ahead: 20 - cop.z, speed: 25, type: traffic.vehicles.container });
   run.cars = [truck(drive.x)];
   tick(200);
-  free.tick(200);
   assert.notEqual(cop.target, drive.x);
   assert.notEqual(cop.x, drive.x);
   assert.equal(cop.visible, true);
-  run.cars = laneCenters.map(x => Object.freeze({ ...truck(x), ahead: -cop.z }));
-  tick(200);
-  free.tick(200);
-  assert.equal(cop.visible, false);
-  assert.equal(cop.gap, free.cop.gap);
-  assert.equal(cop.speed, free.cop.speed);
   assert.equal(run.hit, null);
-  run.cars = [];
-  tick(200);
+});
+
+function almostCaught() {
+  const game = pursuit();
+  game.cop.gap = level.catchGapM - 0.5;
+  game.tick(level.topSpeedKmh, steps - 1);
+  assert.ok(game.cop.held > 0 && !game.cop.caught);
+  return game;
+}
+
+for (const side of [-1, 1]) test('a lateral escape on the last tick cancels the hold, side ' + side, () => {
+  const { cop, drive, tick } = almostCaught();
+  const x = drive.x;
+  drive.x += side * 5.54;
+  tick(level.topSpeedKmh);
   assert.equal(cop.visible, true);
+  assert.equal(cop.held, 0);
+  assert.equal(cop.caught, false);
+  drive.x = x;
+  tick(level.topSpeedKmh, steps - 1);
+  assert.equal(cop.caught, false);
+  tick(level.topSpeedKmh);
+  assert.equal(cop.caught, true);
+});
+
+test('bumper widths must overlap, including when driving on the lane markings', () => {
+  const { cop } = pursuit();
+  cop.x = 0;
+  const edge = (copWidth + rules.playerWidth) / 2;
+  assert.equal(cop.clearToCapture(edge, []), false);
+  assert.equal(cop.clearToCapture(-edge, []), false);
+  assert.equal(cop.clearToCapture(edge / 2, []), true);
+});
+
+test('a hidden cruiser cannot finish or bank a hold while boxed in', () => {
+  const { cop, run, tick } = almostCaught();
+  run.cars = laneCenters.map(x => Object.freeze({
+    x, ahead: -cop.z, speed: 25, type: traffic.vehicles.container,
+  }));
+  tick(level.topSpeedKmh, steps * 2);
+  assert.equal(cop.visible, false);
+  assert.equal(cop.held, 0);
+  assert.equal(cop.caught, false);
+  run.cars = [];
+  tick(level.topSpeedKmh, steps - 1);
+  assert.equal(cop.visible, true);
+  assert.equal(cop.caught, false);
+  tick(level.topSpeedKmh);
+  assert.equal(cop.caught, true);
+});
+
+test('a civilian corner between the bumpers interrupts even a visible cruiser', () => {
+  const { cop, drive, run, tick } = almostCaught();
+  const type = traffic.vehicles.sedan;
+  // A sedan alongside the player extends behind its rear bumper but stops
+  // short of the police nose. The cop is slightly offset toward the sedan.
+  drive.x -= 0.6;
+  const car = { type, x: cop.x + 1.7, ahead: -1, speed: 25 };
+  run.cars = [car];
+  tick(level.topSpeedKmh);
+  assert.equal(cop.visible, true);
+  assert.equal(cop.held, 0);
+  assert.equal(cop.caught, false);
+  car.x += 2;
+  drive.x = cop.x;
+  tick(level.topSpeedKmh, steps - 1);
+  assert.ok(cop.held > 0 && !cop.caught);
+  tick(level.topSpeedKmh);
+  assert.equal(cop.caught, true);
 });
 
 test('model stays behind the player at zero gap and alternates the two roof lamps', () => {

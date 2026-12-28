@@ -41,7 +41,11 @@ export class CopAI {
   }
 
   step(dt, advance, playerX, run) {
-    if (this.caught || run.hit) return;
+    if (this.caught || dt <= 0) return;
+    if (run.hit) {
+      this.held = 0;
+      return;
+    }
     const t = this.tune;
     this.stars = starsFor(run.score, this.stars, t.thresholds);
     const level = t.levels[this.stars || 1];
@@ -57,17 +61,30 @@ export class CopAI {
     const change = advance - this.speed * dt;
     this.trend = Math.abs(change) < 1e-9 ? 0 : Math.sign(change);
     this.gap = Math.max(0, this.gap + change);
-    if (this.gap < level.catchGapM) {
-      this.held += dt;
-      this.caught = this.held + 1e-9 >= level.catchHoldSeconds;
-    } else this.held = 0;
-
-    this.steer(dt, playerX, run.cars);
+    const inRange = this.gap < level.catchGapM;
+    this.steer(dt, playerX, run.cars, inRange);
+    // Use this tick's position and overlap veto, including the final tick.
+    this.held = inRange && this.clearToCapture(playerX, run.cars)
+      ? this.held + dt : 0;
+    this.caught = this.held > 0 && this.held + 1e-9 >= level.catchHoldSeconds;
   }
 
-  // Visual steering only. NPCs are sorted by distance, have fixed lateral
-  // positions, and may already have been recycled behind the camera.
-  steer(dt, playerX, cars) {
+  clearToCapture(playerX, cars) {
+    if (!this.visible || Math.abs(this.x - playerX) >= (copWidth + rules.playerWidth) / 2) return false;
+    // NPC ahead is positive down the road, while cop.z is positive behind.
+    // Reserve the full corridor between the two bumpers, including corners
+    // of traffic that cut into it without overlapping the cruiser itself.
+    const front = -this.z + copLength / 2;
+    const rear = -rules.playerLength / 2;
+    const left = Math.min(this.x - copWidth / 2, playerX - rules.playerWidth / 2);
+    const right = Math.max(this.x + copWidth / 2, playerX + rules.playerWidth / 2);
+    return !cars.some(({ ahead, x, type }) =>
+      ahead + type.length / 2 >= front && ahead - type.length / 2 <= rear &&
+      x + type.width / 2 >= left && x - type.width / 2 <= right);
+  }
+
+  // Lane choice affects alignment, but still leaves cruise speed alone.
+  steer(dt, playerX, cars, inRange) {
     const z = this.z;
     let best = -Infinity;
     let target = this.target;
@@ -82,8 +99,11 @@ export class CopAI {
         if (Math.abs(ahead) <= span) clear = 0;
         else if (ahead * closing > 0) clear = Math.min(clear, (Math.abs(ahead) - span) / Math.abs(closing));
       }
-      const merit = clear - Math.abs(x - playerX) * 0.05 - Math.abs(x - this.x) * 0.025
-        + (x === this.target ? 0.08 : 0);
+      // Lane loyalty can strand the cruiser just across a divider forever.
+      // At the bumper, prefer the nearest equally clear lane and still
+      // travel there at the normal steering speed before counting a hold.
+      const loyalty = inRange ? 0 : (x === this.target ? 0.08 : 0) - Math.abs(x - this.x) * 0.025;
+      const merit = clear - Math.abs(x - playerX) * 0.05 + loyalty;
       if (merit > best) {
         best = merit;
         target = x;
@@ -93,7 +113,7 @@ export class CopAI {
     const travel = sideSpeed * dt;
     this.x += Math.max(-travel, Math.min(travel, target - this.x));
     // A boxed-in lane or a late cut across a truck must never show two
-    // bodies intersecting. Suppress just the mesh for that interval.
+    // bodies intersecting. This also invalidates any capture hold.
     this.visible = !cars.some(car => Math.abs(car.ahead + z) <= (car.type.length + copLength) / 2 + 0.1
       && Math.abs(car.x - this.x) <= (car.type.width + copWidth) / 2 + 0.1);
   }

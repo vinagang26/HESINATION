@@ -10,6 +10,7 @@ import { rollingDrive, sampleHz } from '../src/path.js';
 import { pathOverlay } from '../src/pathOverlay.js';
 import { Sections } from '../src/sections.js';
 import { laneCenters, laneWidth, lateralLimit } from '../src/highway.js';
+import { CopAI } from '../src/police/copAI.js';
 
 const dt = 1 / 120;
 const seeds = Number(process.env.TRAFFIC_SEEDS ?? 24);
@@ -298,6 +299,83 @@ test('eye height, vehicle height and lateral separation affect occlusion', () =>
   blocker.type = types[4];
   blocker.x = laneWidth;
   assert.equal(clear(), true);
+});
+
+test('a visible roof above an SUV can still hide the rear panel from the driver', () => {
+  const eye = { x: 0, chaseX: 0, at: 0 };
+  const target = { type: traffic.vehicles.bus, x: 0 };
+  const suv = { type: traffic.vehicles.suv, x: 0, at: 27.5, speed: 0 };
+  assert.equal(visible(eye, target, 66, [suv], 0, 0, 0), true);
+  assert.equal(visible(eye, target, 66, [suv], 0, 0, 0, true), false);
+  suv.x = laneWidth;
+  assert.equal(visible(eye, target, 66, [suv], 0, 0, 0, true), true);
+});
+
+test('Medium keeps a real split even when a dogleg crosses the opposite route', () => {
+  const game = start(42, 200, 'medium');
+  let fork = game.run.forks[0];
+  for (let i = 0; i < 3; i++) {
+    checkRoutes(fork);
+    assert.ok(follow(game, fork.paths[i % 2]));
+    fork = game.run.forks[game.run.forks.indexOf(fork) + 1];
+  }
+});
+
+test('the same road survives delayed steering regardless of score and pursuit state', () => {
+  const a = start(43, 325, null, 1), b = start(43, 325, null, 1);
+  b.run.scoring.score = 50000;
+  const cop = new CopAI(b.drive, b.run.scoring);
+  cop.gap = 1;
+  const queue = Array(sampleHz / 10).fill({ gas: true });
+  let fork = a.run.forks[0], previous;
+  const transitions = [];
+  while (a.run.time < 60) {
+    if (previous && previous.profile.name !== fork.profile.name) {
+      transitions.push(fork.profile.name);
+      if (previous.profile.name === 'hard') {
+        assert.ok(fork.flow > previous.flow && fork.flow < traffic.sections.easy.flowSpeed / 3.6);
+      }
+    }
+    const other = b.run.forks[a.run.forks.indexOf(fork)];
+    assert.equal(fork.profile.name, other.profile.name);
+    const layout = f => f.cars.map(c => [c.at, c.x, c.lane, c.type.label, c.speed]);
+    assert.deepEqual(layout(fork), layout(other));
+    for (const point of fork.fast.points) {
+      queue.push(point.input);
+      const input = queue.shift();
+      for (let j = 0; j < 120 / sampleHz; j++) {
+        const before = b.drive.distance;
+        a.step(input);
+        b.step(input);
+        cop.step(dt, b.drive.distance - before, b.drive.x, b.run);
+        assert.ok(!a.run.hit && !b.run.hit);
+      }
+    }
+    previous = fork;
+    fork = a.run.forks[a.run.forks.indexOf(fork) + 1];
+  }
+  assert.deepEqual(transitions.slice(0, 3), ['medium', 'hard', 'easy']);
+});
+
+test('wide full-throttle overtakes through real traffic end in a valid arrest', () => {
+  const game = start(1, handling.topSpeedKmh, 'easy', 1);
+  const { drive, run } = game;
+  const cop = new CopAI(drive, run.scoring);
+  let fork = run.forks[0];
+  const step = input => {
+    if (cop.caught) return;
+    const before = drive.distance;
+    game.step(input);
+    cop.step(dt, drive.distance - before, drive.x, run);
+    assert.equal(drive.speed, handling.topSpeedKmh / 3.6);
+    if (cop.held) assert.ok(cop.clearToCapture(drive.x, run.cars));
+  };
+  while (run.time < 60 && !cop.caught) {
+    assert.ok(follow({ drive, run, step }, fork.paths[1]));
+    fork = run.forks[run.forks.indexOf(fork) + 1];
+  }
+  assert.equal(run.score, 0);
+  assert.ok(cop.caught && cop.visible);
 });
 
 test('a short split can still pass both cars at full throttle in each section', () => {
