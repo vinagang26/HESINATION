@@ -1,5 +1,6 @@
 ## HESINATION workflow
-- Use Codex for design discussions, planning, implementation, review and testing. Skip Claude handoffs, GitMind lookups and Spanner sync.
+- Start every session with GitMind project_context for hesination and read workflow, decisions, tasks, roadmap and handoff. End by updating only what changed and leaving a handoff.
+- Skip Spanner sync.
 - Start from the current repository and the user's latest instructions. Keep lasting design decisions in THEME.md and update README.md when controls or setup change.
 
 Read THEME.md before any UI work
