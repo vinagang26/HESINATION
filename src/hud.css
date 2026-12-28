@@ -85,7 +85,23 @@ canvas { display: block; width: 100vw; height: 100dvh; transition: var(--fade); 
 .controls .hints { justify-content: flex-end; }
 #hide-hud { pointer-events: auto; white-space: nowrap; }
 #hud.hud-hidden > :not(#crash, #pause, #caught) { visibility: hidden; }
-.points { grid-area: 4 / 1; position: relative; align-self: end; }
+.road-info {
+  grid-area: 4 / 1;
+  align-self: end;
+  display: flex;
+  align-items: end;
+  gap: clamp(10px, 1.4vw, 24px);
+  padding-right: 8px;
+}
+.points { min-width: 0; overflow-wrap: anywhere; }
+#traffic-map {
+  width: min(var(--map-size, 120px), 17dvh, 40%);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0 0 min(3dvh, var(--map-bottom, 14px)) min(8%, var(--map-left, 0px));
+  flex: none;
+  filter: drop-shadow(0 1px 3px #0006);
+}
 .row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.85em; }
 
 #police-stars {
@@ -278,9 +294,15 @@ fieldset { min-width: 0; }
   .controls { grid-area: 3 / 1 / 4 / -1; margin-bottom: 2em; }
 }
 
+@media (max-width: 760px) {
+  .road-info { flex-direction: column-reverse; align-items: start; }
+  #traffic-map { width: min(var(--map-size, 120px), 16dvh, 82%); }
+}
 @media (max-width: 520px) {
+  .road-info { flex-direction: row; align-items: end; }
+  #traffic-map { width: min(var(--map-size, 120px), 14dvh, 26%); }
   #hud { grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr) auto auto; }
-  .points { grid-area: 3 / 1 / 4 / -1; margin-bottom: 2em; }
+  .road-info { grid-area: 3 / 1 / 4 / -1; margin-bottom: 2em; }
   .controls { grid-area: 4 / 1 / 5 / -1; }
   .controls .hints { justify-content: center; }
   #cluster { grid-row: 5; }

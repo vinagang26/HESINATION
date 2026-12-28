@@ -14,7 +14,7 @@ const dt = 1 / hz;
 // scoring history, prior yaw and steering inertia. No re-planning on a branch.
 export function snapshot(drive, run, cop) {
   const d = Object.assign(rollingDrive(), drive);
-  const road = new Traffic(() => 0, 'easy', { speed: 0 });
+  const road = new Traffic(() => 0, 'flatOut', { speed: 0 });
   road.fill = () => {};
   road.reference = run.reference;
   road.distance = run.distance;
@@ -87,13 +87,13 @@ function canThread(drive, run, car) {
 }
 
 const box = new Box3(), ray = new Ray(), hit = new Vector3();
-function blocker(eye, car, cars) {
+function blocker(eye, car, cars, all = false) {
   const rear = car.ahead - car.type.length / 2;
   ray.origin.copy(eye);
   const length = ray.direction.set(car.x, car.type.height * 0.75, -rear).sub(eye).length();
   ray.direction.normalize();
   for (const b of cars) {
-    if (b === car || b.type.height < traffic.vehicles.suv.height) continue;
+    if (b === car || !all && b.type.height < traffic.vehicles.suv.height) continue;
     const z = b.ahead - b.type.length / 2;
     if (z >= rear || z + b.type.length < -eye.z) continue;
     box.min.set(b.x - b.type.width / 2, 0, -z - b.type.length);
@@ -111,9 +111,12 @@ export function survey(drive, run, probe) {
   const seat = new Cockpit(cockpit, anchor), eye = new Vector3();
   const history = new Map();
   const data = { empty: 0, longestEmpty: 0, density: 0, encounters: [], groups: [],
-    obscured: [], transitions: [], walls: 0, samples: 0 };
+    warnings: 0, brakeObscured: [], obscured: [], transitions: [], walls: 0, samples: 0 };
   let empty = 0, section = run.section;
+  let warning;
   function group(fork) {
+    warning = fork.brake && { at: run.time + (fork.brake.reveal + 1) / sampleHz,
+      cars: fork.cars.filter(c => c.feature), seen: new Set() };
     data.groups.push({ time: run.time, name: fork.profile.name, lanes: fork.cars.map(c => c.lane) });
   }
   function update(tick, speed, lateralSpeed) {
@@ -127,6 +130,20 @@ export function survey(drive, run, probe) {
     seat.pose(chase);
     seat.camera.getWorldPosition(eye);
     const time = run.time;
+    if (warning && time >= warning.at - 1e-6 && time <= warning.at + traffic.panelWindow + 1e-6) {
+      if (!warning.started) data.warnings++;
+      warning.started = true;
+      for (const target of warning.cars) {
+        for (const view of ['chase', 'cockpit']) {
+          const by = blocker(view === 'chase' ? chase.camera.position : eye, target, run.cars, true);
+          const id = view + warning.cars.indexOf(target);
+          if (by && !warning.seen.has(id)) {
+            data.brakeObscured.push({ time, view, by, type: target.type.label });
+            warning.seen.add(id);
+          }
+        }
+      }
+    }
     if (run.section !== section) {
       data.transitions.push({ from: section, to: run.section, time });
       section = run.section;

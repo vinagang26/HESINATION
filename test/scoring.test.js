@@ -19,7 +19,7 @@ test('signed gap and speed produce independent additive awards, rounded once', (
 });
 
 test('a change of gearbox or assists applies immediately in every section', () => {
-  for (const section of [null, 'easy', 'medium', 'hard', 'mix']) {
+  for (const section of [null, 'flatOut', 'mediumDense', 'dense']) {
     const setup = {};
     const score = new Scoring(setup, section);
     for (const [manual, assists, points] of [[false,true,150], [true,true,165], [false,false,180], [true,false,195]]) {
@@ -84,7 +84,7 @@ test('best records time when beaten, survives ties, excludes practice and debug 
   assert.deepEqual(best, { score: 150, seconds: 30, pointsPerMinute: 300 });
   score.step(3, 325, [], 1);
   assert.equal(score.updateBest(best, store), best);
-  const practice = new Scoring({}, 'easy');
+  const practice = new Scoring({}, 'flatOut');
   practice.pass(0, 325);
   assert.equal(practice.updateBest(null, store), null);
   score.pass(1, 100);

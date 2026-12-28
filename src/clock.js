@@ -12,15 +12,15 @@ export class GameClock {
   advance(time, step) {
     const elapsed = Math.max(0, time - (this.last ?? time));
     this.last = time;
-    // Preserve the stall limit while counting full active time for sections.
+    // Preserve the stall limit while counting full elapsed time for the opening.
     const simulated = Math.min(elapsed, 80);
     this.remainder += simulated;
     const count = Math.floor((this.remainder + 1e-7) / stepMs);
     if (!count) return;
     this.remainder -= count * stepMs;
-    const sectionDt = (stepMs + (elapsed - simulated) / count) / 1000;
+    const elapsedDt = (stepMs + (elapsed - simulated) / count) / 1000;
     for (let i = 0; i < count; i++) {
-      if (step(stepMs / 1000, sectionDt)) break;
+      if (step(stepMs / 1000, elapsedDt)) break;
     }
   }
 

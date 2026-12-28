@@ -4,7 +4,7 @@ import { Chase } from '../src/chase.js';
 import { camera, rules, traffic, wind } from '../src/config.js';
 import { rollingDrive } from '../src/path.js';
 
-const drive = { speed: traffic.sections.easy.flowSpeed / 3.6 + 50, x: 0, lateralSpeed: 0 };
+const drive = { speed: traffic.sections.flatOut.flowSpeed / 3.6 + 50, x: 0, lateralSpeed: 0 };
 const car = (gap, ahead, side = 1) => Object.freeze({
   x: side * (gap + (rules.playerWidth + 1.8) / 2), type: { width: 1.8 }, ahead,
 });

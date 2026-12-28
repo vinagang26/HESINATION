@@ -1,7 +1,7 @@
 // Deterministic pursuit and road diagnostics. Use DETAIL=1 for seed records.
 import { handling, police, rules, traffic } from '../src/config.js';
 import { seededRandom } from '../src/lab/labCourse.js';
-import { rollingDrive, sampleHz } from '../src/path.js';
+import { rollingDrive, sampleHz, steering } from '../src/path.js';
 import { CopAI, copLength, copWidth } from '../src/police/copAI.js';
 import { Traffic } from '../src/traffic.js';
 import { hz, locked, recovery, snapshot, survey } from './roadSurvey.js';
@@ -10,7 +10,8 @@ const dt = 1 / hz, stride = hz / sampleHz;
 const { SCENARIO, DETAIL, SEED, TRAFFIC_SEEDS, DENSITY, SURVEY, GAMEPLAY_SECONDS } = process.env;
 const ticks = Math.round(Number(GAMEPLAY_SECONDS ?? 60) * hz);
 const seeds = Number(TRAFFIC_SEEDS ?? (SEED ? 1 : 64));
-const modes = ['launch', 'exact', 'delay50', 'delay100', 'offset', 'correct', 'lift', 'resync', 'brake', 'wide', ...traffic.order];
+if (process.env.SECTION && !traffic.order.includes(process.env.SECTION)) throw Error('Unknown fixed sector');
+const modes = ['launch', 'exact', 'delay50', 'delay100', 'offset', 'correct', 'lift', 'resync', 'brake', 'early', 'late', 'recover', 'flatPedal', ...traffic.order];
 const density = DENSITY?.split(',').map(Number);
 if (!Number.isSafeInteger(seeds) || seeds < 1 || !Number.isSafeInteger(ticks) || ticks < 1) {
   throw Error('Expected a positive seed count and duration');
@@ -35,44 +36,54 @@ function capture(drive, run, cop) {
 function controls(seed, mode, drive, run, road) {
   const delay = mode.startsWith('delay') ? Number(mode.slice(5)) * sampleHz / 1000 : 0;
   const queue = Array(delay).fill({ gas: true });
-  let fork = run.forks[0], branch = 0, index = 0, target, dir;
+  let fork = run.forks[0], branch = 0, index = 0;
   road?.group(fork);
-  let lift = 0, late = 0;
-  // Easy's middle guided line has no braking and a full metre of clearance.
-  // Use it to test real traffic with no synthetic scoring or pursuit overrides.
-  const route = () => mode === 'wide' ? fork.paths[1]
-    : mode === 'brake' ? fork.paths[(seed + branch) % fork.paths.length] : fork.fast;
+  let lift = 0, late = 0, braking, released;
+  const byDistance = mode === 'resync' || mode === 'recover';
+  const route = () => mode === 'brake' ? fork.paths[(seed + branch) % fork.paths.length] : fork.fast;
   return () => {
     // After lifting, wait for the actual moving waypoint instead of
     // assuming we are still travelling at the original closing speed.
-    if (mode === 'resync' && index && route().points[index - 1].at + fork.offset > run.distance + 0.5) index--;
+    if (byDistance && index && route().points[index - 1].at + fork.offset > run.distance + 0.5) index--;
     if (index >= route().points.length) {
       fork = run.forks[run.forks.indexOf(fork) + 1];
       road?.group(fork);
       index = 0;
       branch++;
-      target = undefined;
+      braking = undefined;
+      released = false;
+
       if (mode === 'lift' || mode === 'resync') lift = sampleHz / 4;
     }
-    if (mode === 'resync') {
+    if (byDistance) {
       while (index + 1 < route().points.length && route().points[index].at + fork.offset <= run.distance) index++;
     }
     const p = route().points[index++];
     queue.push(p.input);
     let input = queue.shift();
-    if (['brake', 'correct', 'lift', 'resync', 'wide'].includes(mode)) {
-      if (p.target !== target) {
-        target = p.target;
-        dir = Math.sign(target - drive.x);
+    if (mode === 'flatPedal') input = { ...input, gas: true, brake: false };
+    if (['brake', 'correct', 'lift', 'resync', 'early', 'late', 'recover'].includes(mode)) {
+      const dir = steering(drive, p.target);
+      if (fork.brake && (mode === 'early' || mode === 'late')) {
+        const shift = (mode === 'early' ? 1 : -1) * 0.15 * sampleHz;
+        const pedal = route().points[index - 1 + shift]?.input ?? input;
+        input = { ...input, gas: pedal.gas, brake: pedal.brake };
       }
-      if (dir * (target - drive.x) < 0.85) dir = 0;
+      if (mode === 'recover' && fork.brake) {
+        // Misjudge the start by 150 ms, then use the actual car speed
+        // and the distance to the opening to unwind and cross.
+        if (index > fork.brake.pedal) braking ??= run.time + 0.15;
+        if (run.time >= braking && drive.speed * 3.6 <= fork.brake.target) released = true;
+        const brake = run.time >= braking && !released;
+        input = { ...input, gas: !brake, brake };
+      }
       // Skip the start of each turn, then steer to the actual waypoint.
       if (mode === 'correct' && (p.input.left || p.input.right) &&
           !route().points[index - 2]?.input.left && !route().points[index - 2]?.input.right) {
         late = 0.1 * sampleHz;
       }
       const steer = late ? 0 : dir;
-      input = { ...input, gas: !lift, left: steer < 0, right: steer > 0 };
+      input = { ...input, gas: !lift && input.gas, left: steer < 0, right: steer > 0 };
       if (lift) lift--;
       if (late) late--;
     }
@@ -81,7 +92,7 @@ function controls(seed, mode, drive, run, road) {
 }
 
 function race(seed, mode) {
-  const section = mode === 'wide' ? 'easy' : traffic.sections[mode] ? mode : null;
+  const section = traffic.sections[mode] ? mode : process.env.SECTION || null;
   const drive = rollingDrive();
   if (mode !== 'launch') {
     drive.speed = handling.topSpeedKmh / 3.6;
@@ -101,14 +112,18 @@ function race(seed, mode) {
   });
   let paints = 0, invalid = 0, hidden = 0;
   run.onPaint = () => paints++;
-  let input, hold, result, bound;
+  let input, hold, result, bound, braking, firstBrake;
   for (let tick = 0; tick < ticks; tick++) {
     if (tick % stride === 0) input = nextInput();
+    if (input.brake) {
+      firstBrake ??= run.time;
+      braking = run.time;
+    }
     const { distance, speed, lateralSpeed } = drive;
     drive.step(dt, input);
     const advance = drive.distance - distance;
     run.step(dt, drive, advance, dt, mode === 'brake');
-    cop.step(dt, advance, drive.x, run);
+    if (process.env.POLICE !== '0') cop.step(dt, advance, drive.x, run);
     road?.update(tick + 1, speed, lateralSpeed);
     if (!result) {
       if (!cop.visible) hidden++;
@@ -122,7 +137,7 @@ function race(seed, mode) {
         if (capture(drive, run, cop).reason !== 'hold') invalid++;
       }
       if (run.hit || cop.caught || tick + 1 === ticks) {
-        result = { seed, seconds: run.time, metres: drive.distance, x: drive.x, section: run.section,
+        result = { seed, firstBrake, sinceBrake: braking == null ? null : run.time - braking, seconds: run.time, metres: drive.distance, x: drive.x, section: run.section,
           stars: cop.stars, score: run.score, hidden, invalid, paints, passes: passes.slice(), needles: needles.slice(),
           outcome: run.hit ? 'crash' : cop.caught ? 'caught' : 'survived' };
         if (cop.caught) Object.assign(result, capture(drive, run, cop), { bound, recovery: recovery(hold) });
@@ -147,7 +162,8 @@ function intervals(times) {
 }
 function summarize(runs) {
   const caught = runs.filter(r => r.outcome === 'caught');
-  const stats = { seeds, caught: caught.length, crashes: runs.filter(r => r.outcome === 'crash').length,
+  const stats = { seeds, police: process.env.POLICE !== '0', braked: runs.filter(r => r.firstBrake != null).length,
+    caughtDuringOrSoonAfterBrake: caught.filter(r => r.sinceBrake != null && r.sinceBrake < 3).length, caught: caught.length, crashes: runs.filter(r => r.outcome === 'crash').length,
     seconds: sum(runs.map(r => r.seconds)) / seeds, paints: sum(runs.map(r => r.paints)),
     lateral: caught.filter(r => r.dx >= (rules.playerWidth + copWidth) / 2).length,
     hidden: caught.filter(r => !r.visible).length, blocked: caught.filter(r => r.obstructed).length,
@@ -188,6 +204,8 @@ function summarize(runs) {
     }),
     passGap: distribution(roads.flatMap(r => intervals(r.passes))), needleGap: distribution(roads.flatMap(r => intervals(r.needles))),
     chase: sight.filter(s => s.view === 'chase').length, cockpit: sight.filter(s => s.view === 'cockpit').length,
+    brakingWarnings: sum(roads.map(r => r.warnings)),
+    brakeObscured: sum(roads.map(r => r.brakeObscured.length)),
     joins: Object.fromEntries(Object.entries(joins).map(([key, gaps]) => [key, [gaps.length, ...distribution(gaps)]])) };
 }
 

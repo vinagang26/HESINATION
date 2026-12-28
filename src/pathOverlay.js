@@ -55,7 +55,7 @@ export function pathOverlay(scene) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 100;
   scene.add(mesh);
-  const colors = [0x46ffce, 0xda9fff, 0x67caff].map(c => new Color(c));
+  const gas = new Color(0x67caff), lift = new Color(0xffdf79);
   const brake = new Color(0xff892e);
   const capacity = 4096;
   const position = new Float32BufferAttribute(new Float32Array(capacity * 6), 3);
@@ -73,16 +73,13 @@ export function pathOverlay(scene) {
     let n = 0;
     geometry.clearGroups();
     for (const fork of run.forks) {
-      // Draw blue last so the full-throttle line stays visible at a join.
-      // It follows the middle crossing on Easy and threads the braking routes elsewhere.
-      const paths = [fork.paths[0], fork.paths.at(-1), fork.fast];
-      for (const [i, path] of paths.entries()) {
+      for (const path of fork.paths) {
         const first = n;
         for (const p of path.points) {
           const ahead = p.at + fork.offset - run.distance;
           if (ahead < 2.3) continue;
           if (ahead > horizon || n >= capacity * 2) break;
-          const tint = p.input.brake ? brake : colors[i];
+          const tint = p.input.brake ? brake : p.input.gas ? gas : lift;
           const half = 0.095 + 0.0025 * ahead;
           position.setXYZ(n, p.x - half, 0.05, -ahead);
           position.setXYZ(n + 1, p.x + half, 0.05, -ahead);

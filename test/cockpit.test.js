@@ -316,7 +316,7 @@ test('cockpit retirement keeps the forward frustum and reserves rear traffic for
       new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     // Hold relative distance constant. One isolated car exercises both the
     // passed-car cutoff and the receding-pack cutoff without generating forks.
-    const run = new Traffic(Math.random, 'easy', { speed: 0 });
+    const run = new Traffic(Math.random, 'flatOut', { speed: 0 });
     for (const type of types) {
       for (const ahead of [-5, 700, -40, 1000]) {
         const car = { type, ahead, at: ahead, x: side * lateralLimit, closest: Infinity, paint: 0 };
@@ -325,7 +325,7 @@ test('cockpit retirement keeps the forward frustum and reserves rear traffic for
         const mesh = scene.children.find(group => group.visible);
         const visible = view.intersectsBox(new Box3().setFromObject(mesh));
         assert.equal(visible, ahead === -5 || ahead === 700);
-        run.step(dt, drive, traffic.sections.easy.flowSpeed / 3.6 * dt, dt, true);
+        run.step(dt, drive, traffic.sections.flatOut.flowSpeed / 3.6 * dt, dt, true);
         render(run.cars);
         assert.equal(mesh.visible, visible || ahead === -40);
         render(run.cars, run.forwardCutoff);

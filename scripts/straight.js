@@ -1,4 +1,4 @@
-// Compare straight-line attempts with full-throttle blue-route replays.
+// Compare straight-line attempts with planned route replays.
 import { handling, traffic } from '../src/config.js';
 import { laneCenters, laneWidth, lateralLimit } from '../src/highway.js';
 import { rollingDrive, sampleHz } from '../src/path.js';
@@ -19,7 +19,7 @@ function race(seed, section, { x, launch, perfect }) {
   if (x != null) drive.x = x;
   const run = new Traffic(random, section, drive);
   let ticks = 0, fork = run.forks[0], sample = 0, paints = 0;
-  run.scoring.addEventListener('paint', () => paints++);
+  run.onPaint = () => paints++;
   while (!run.hit && ticks < limit * hz) {
     const before = drive.distance;
     let input = { gas: true };
@@ -61,7 +61,7 @@ for (const section of traffic.order) {
   }
   const perfect = Array.from({ length: seeds }, (_, i) => race(i + 1, section, { perfect: true }));
   console.log(section, 'perfect points/min', rate(perfect), 'survivors', perfect.filter(r => r.survived).length);
-  if (perfect.some(r => !r.survived || r.paints)) throw Error('Full-throttle route failed in ' + section);
+  if (perfect.some(r => !r.survived || r.paints)) throw Error('Planned route failed in ' + section);
 }
 
 function rate(runs) {

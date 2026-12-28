@@ -39,7 +39,7 @@
   </head>
   <body>
     <div id="launch" hidden>Double-click play.command in the Hesination folder to start the game.</div>
-    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer. In Manual, E to shift up and Q to shift down. C to switch cameras, hold Down to look back, U to hide or show the HUD, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Easy, Medium and Hard. 4 shuffles the difficulty after each stretch. 0 restores automatic sections. R to retry after a crash or capture."></canvas>
+    <canvas aria-label="AMG highway drive. W to accelerate, S to brake, A and D to steer. In Manual, E to shift up and Q to shift down. C to switch cameras, hold Down to look back, U to hide or show the HUD, M to mute or unmute, P to toggle the traffic pattern, L to show all driving lines, F to toggle performance stats. 1, 2 and 3 select Flat Out, Medium Dense and Dense. 0 restores automatic sections. R to retry after a crash or capture."></canvas>
     <div id="vignette" aria-hidden="true"></div>
     <div id="status" role="status">LOADING AMG GT BLACK SERIES</div>
     <section id="hud" hidden aria-label="Drive">
@@ -48,9 +48,9 @@
         <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
       </div>
       <div class="telemetry">
-        <div id="section"></div>
         <div id="pattern" hidden></div>
         <div id="debug" hidden>
+          <div id="section"></div>
           <div id="stats"></div>
           <div id="speed-guide"></div>
           <div class="hints"><span id="subtract-score"></span><span id="add-score"></span></div>
@@ -63,11 +63,11 @@
           </div>
           <div class="hints">
             <span data-mode="auto">0 Auto</span>
-            <span data-mode="easy">1 Easy</span>
-            <span data-mode="medium">2 Medium</span>
-            <span data-mode="hard">3 Hard</span>
-            <span data-mode="mix">4 Mix</span>
+            <span data-mode="flatOut">1 Flat Out</span>
+            <span data-mode="mediumDense">2 Medium Dense</span>
+            <span data-mode="dense">3 Dense</span>
           </div>
+          <div class="hints"><span>Blue throttle</span><span>Yellow lift</span><span>Orange brake</span></div>
         </div>
       </div>
       <div id="pause" role="dialog" aria-modal="true" aria-label="Paused" hidden>
@@ -174,11 +174,14 @@
           <footer><button type="button" id="defaults">Reset to default</button><button type="button" id="close-settings">Esc to return</button></footer>
         </form>
       </div>
-      <div class="points">
-        <div id="rewards" hidden></div>
-        <div id="live-best" class="label"></div>
-        <div class="label">Score</div>
-        <div class="row"><span id="score">0</span><span id="streak" hidden></span></div>
+      <div class="road-info">
+        <canvas id="traffic-map" width="300" height="300" aria-label="Traffic congestion ahead"></canvas>
+        <div class="points">
+          <div id="rewards" hidden></div>
+          <div id="live-best" class="label"></div>
+          <div class="label">Score</div>
+          <div class="row"><span id="score">0</span><span id="streak" hidden></span></div>
+        </div>
       </div>
       <aside class="controls" aria-label="Keyboard controls">
         <div class="hints"><span>W Gas</span><span>S Brake</span><span>A D Steer</span><span>C Camera</span></div>

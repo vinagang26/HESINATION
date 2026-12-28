@@ -1,3 +1,5 @@
+import { sectorLabel } from './sections.js';
+import { trafficMap } from './ui/trafficMap.js';
 import { police, scoring } from './config.js';
 
 const byId = id => document.getElementById(id);
@@ -7,6 +9,8 @@ const cluster = byId('cluster'), segments = byId('segments'), tick = byId('shift
 const rewards = byId('rewards');
 const crash = byId('crash'), pattern = byId('pattern');
 const section = byId('section');
+const map = byId('traffic-map');
+const drawTraffic = map && trafficMap(map);
 const modes = document.querySelectorAll('[data-mode]');
 let selected;
 const points = new Intl.NumberFormat('en-US');
@@ -159,8 +163,11 @@ export function showHUD(drive, run, canRestart, best, cop) {
     for (const hint of modes) hint.classList.toggle('selected', hint.dataset.mode === mode);
     selected = mode;
   }
-  const suffix = mode === 'auto' ? '' : mode === 'mix' ? ' · mix' : ' · manual';
-  write(section, run.section === 'mix' ? 'mix' : run.section + suffix);
+  if (!debug.hidden) write(section, sectorLabel(run.section) + (mode === 'auto' ? '' : ' · manual'));
+  if (map) {
+    map.hidden = !!run.hit || cop.caught;
+    if (!map.hidden && !byId('hud').classList.contains('hud-hidden')) drawTraffic(run);
+  }
   if (!pattern.hidden) write(pattern, run.pattern ?? '');
   showCluster(drive);
   const { score: total, streak: count, popups, seconds, pointsPerMinute } = run.scoring;

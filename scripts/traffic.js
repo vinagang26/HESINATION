@@ -1,7 +1,7 @@
 import { camera, handling, laneCount, rules, traffic } from '../src/config.js';
 import { visible } from '../src/scatter.js';
 import { Traffic } from '../src/traffic.js';
-import { rollingDrive, sampleHz } from '../src/path.js';
+import { rollingDrive, sampleHz, steering } from '../src/path.js';
 
 const seeds = Number(process.env.TRAFFIC_SEEDS ?? 200);
 // Process-local diagnostic only. Both Drive and the planner must see the
@@ -15,7 +15,7 @@ const hz = 120;
 const dt = 1 / hz;
 const { box, container, bus } = traffic.vehicles;
 // In addition to the two continuous solver lines, exercise a real brake
-// to a stop from the rolling start. Easy has no scheduled braking cues.
+// to a stop from the rolling start. Flat Out has no scheduled braking cues.
 function brakeToStop(seed, name) {
   const drive = rollingDrive();
   const rng = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
@@ -41,12 +41,12 @@ for (const stress of capacity ? [false] : [false, true]) {
     s.density *= 1.25;
     s.margin *= 0.7;
   }
-  for (const name of [...traffic.order, 'mix', null]) {
+  for (const name of [...traffic.order, null]) {
     if (capacity && !traffic.sections[name]) continue;
     if (process.env.SECTION && process.env.SECTION !== (name ?? 'auto')) continue;
     for (const fast of capacity ? [true] : [true, false]) {
       let late = 0, encounters = 0, hits = 0, errors = 0, count = 0, metres = 0, heavy = 0, trucks = 0, right = 0;
-      let offPace = 0;
+      let paints = 0, offPace = 0, retries = 0, fallback = 0, brake = 0, threads = 0, required = 0, seconds = 0;
       let checked = 0, rejected = 0, forks = 0, overlaps = 0, min = Infinity, separated = 0;
       const gaps = [], within = [], rests = [];
       let omitted = 0;
@@ -60,6 +60,7 @@ for (const stress of capacity ? [false] : [false, true]) {
         try {
           if (!fast && traffic.sections[name]) brakeToStop(seed, name);
           run = new Traffic(rng, name, drive);
+          run.onPaint = () => paints++;
           f = run.forks[0];
           const last = [], reveal = new Map(), passed = new Set();
           for (let i = 0; i < (traffic.sections[name] ? 6 : 14); i++) {
@@ -67,7 +68,8 @@ for (const stress of capacity ? [false] : [false, true]) {
             if (i) {
               forks++;
               metres += f.end - f.start;
-              separated += +!!f.cars.some(c => c.divider);
+              separated += +(f.paths.length > 1);
+              seconds += f.seconds; brake += +!!f.brake; threads += +!!f.thread; required += +!!f.thread?.required;
               for (const c of f.cars) {
                 count++;
                 if (c.type === box || c.type === container) {
@@ -87,15 +89,11 @@ for (const stress of capacity ? [false] : [false, true]) {
                 last[c.lane] = c;
               }
             }
-            let target, dir;
+
             for (const p of route.points) {
               let input = p.input;
               if (!fast) {
-                if (p.target !== target) {
-                  target = p.target;
-                  dir = Math.sign(target - drive.x);
-                }
-                if (dir * (target - drive.x) < 0.85) dir = 0;
+                const dir = steering(drive, p.target);
                 input = { ...input, left: dir < 0, right: dir > 0 };
               }
               for (let tick = 0; tick < hz / sampleHz; tick++) {
@@ -104,7 +102,7 @@ for (const stress of capacity ? [false] : [false, true]) {
                 chaseX = drive.x + (chaseX - drive.x) * Math.exp(-dt / camera.followTime);
                 run.step(dt, drive, drive.distance - before);
                 if (run.hit) break;
-                if (fast && Math.abs(drive.speed * 3.6 - handling.topSpeedKmh) > 1e-6) offPace++;
+                if (fast && name === 'flatOut' && Math.abs(drive.speed * 3.6 - handling.topSpeedKmh) > 1e-6) offPace++;
                 const lane = [];
                 for (const c of run.cars) {
                   const a = lane[c.lane];
@@ -132,6 +130,7 @@ for (const stress of capacity ? [false] : [false, true]) {
             }
             f = run.forks[run.forks.indexOf(f) + 1];
           }
+          retries += run.visibility.retries; fallback += run.visibility.fallback;
           checked += run.visibility.checked;
           rejected += run.visibility.rejected;
         } catch (e) {
@@ -144,13 +143,13 @@ for (const stress of capacity ? [false] : [false, true]) {
       const mid = gaps.length >> 1;
       const median = gaps.length % 2 ? gaps[mid] : (gaps[mid - 1] + gaps[mid]) / 2;
       const mode = capacity ? 'capacity' : stress ? 'stress' : 'normal';
-      console.log(mode, name ?? 'auto', fast ? 'fast' : 'guided', JSON.stringify({
-        kmh: handling.topSpeedKmh, offPace, late, encounters, hits, errors, overlaps, forks, count, density: fmt(count * 100 / metres),
+      console.log(mode, name ?? 'auto', fast ? 'planned' : 'alternate', JSON.stringify({
+        kmh: handling.topSpeedKmh, offPace, paints, retries, fallback, brake, threads, required, seconds: fmt(seconds), late, encounters, hits, errors, overlaps, forks, count, density: fmt(count * 100 / metres),
         heavy: fmt(heavy / count), right: fmt(right / trucks), min: fmt(min), median: fmt(median),
         within: mean(within), rests: mean(rests), omitted, gaps: gaps.length,
         separated: fmt(separated / forks), checked, rejected, rejection: fmt(rejected / checked),
       }));
-      if (late || hits || errors || overlaps || offPace) process.exitCode = 1;
+      if (late || hits || paints || errors || overlaps || offPace) process.exitCode = 1;
     }
   }
 }

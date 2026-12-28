@@ -440,71 +440,63 @@ export const traffic = {
   headwaySigma: 0.32,      // Standard deviation of the natural log of following time.
   revealSeconds: 0.8,      // Minimum warning before first possible bumper contact.
   revealReserve: 0.05,     // Extra seconds for sampling and exit drift between branches.
+  sightPadding: 0.16,      // Lateral ray tolerance for camera motion (m).
   panelWindow: 0.3,        // Keep the rear panel in sight this long after the warning.
   labelHeight: 0.55,       // Metres above the roof for the L overlay.
   labelScale: 0.03,        // Label height per metre of distance in the debug view.
-  overlaySeconds: 2.2,     // Seconds of road shown ahead at maximum closing speed.
+  overlaySeconds: 4.5,     // Seconds of road shown ahead at maximum closing speed.
   firstMetres: 68,         // Minimum clear approach on a fresh run.
-  viewDistance: 281,       // Metres of planned traffic to keep ahead of the driver.
-  fullThrottleMargin: 0.28, // Minimum planned side clearance on the extra line.
-  easyBendShare: 0.7,      // Chance to approach an outer divider on an Easy candidate.
-  easyBendMetres: 1.2,     // Minimum outward shift of the steering target.
-  easyBendVariation: 0.45, // Additional random shift in metres.
-  easyTimingSpread: 0.6,   // Range of crossing times and initial waits in seconds.
-  openSpacings: 2,         // Mean vehicle spacings before a long gap costs a layout.
-  passPreference: 1,       // Layout cost when no natural pass skirts the fast line.
-  laneOffset: 0.5,         // Maximum metres from lane centre.
-  mirrorSpace: 0.1,        // Reserve on either side inside the lane, metres.
-  joinBuffer: 14,          // End reserve for the longest body and a turning player.
-  sweepMargin: 0.3,        // Extra metres along the road for yaw and sampling.
-  gapAttempts: 12,         // Valid time draws before skipping an unsafe placement.
-  siteStep: 1,             // Metres to move a blocked site before trying again.
-  rowOffset: 0.6,          // Minimum longitudinal stagger between lane centres.
-  rowSpan: 4.6,            // Avoid three abreast inside this many metres.
-  planAttempts: 100,       // Limit on alternative route simulations per fork.
-  retryEvery: 8,           // Redraw the fork timing after this many failed steering plans.
-  retryExtension: 1,       // Extra seconds per retry batch for a short speed transition.
-  planChoices: 4,          // Compare feasible layouts to retain distinct branches.
-  transitionSeconds: 4,    // Seconds over which route margins and density blend.
-  approachSeconds: 1.85,   // Steering lead before the first fork.
-  retimeSeconds: 1.5,      // Correct the schedule after this much arrival drift.
-  speedVariationKmh: 3,    // Variation in the braking route's target speed.
-  order: ['easy', 'medium', 'hard'], // Automatic section cycle.
-  hardInterval: [30, 60],  // Seconds between Hard starts.
+  viewDistance: 445,       // Planning horizon in front of the player (m).
+  reactionSeconds: 0.95,   // Before braking or lining up for a tight opening.
+  brakeReserve: 0.24,      // Extra response time for a delayed pedal (s).
+  sightMetres: 375,        // Reject decisions beyond the readable horizon.
+  speedVariationKmh: 9,    // Individual spread either side of cruise.
+  heavySlowKmh: 6,         // Typical speed difference for heavy vehicles.
+  followDecel: 2.2,        // Civilian comfortable slowing (m/s²).
+  followAccel: 1.1,        // Recovery toward cruise (m/s²).
+  transitionMetres: 520,   // Blend straddles each boundary.
+  flowStepKmh: 16,         // Limit cruise changes between neighbouring groups.
+  repeatWeight: 0.42,      // One repeat allowed, then a change.
+  threadClearance: [0.28, 0.59], // Nominal spare width on each side (m).
+  threadMaxGap: 0.75,      // Maximum mean clearance per side for diagnostics.
+  commitmentSeconds: 0.8, // Probe escape from the chosen line this far before a split.
+  threadStagger: 8,        // Maximum separation of paired centres (m).
+  laneOffset: 0.78,        // Within the lane, also limited by mirrors.
+  mirrorSpace: 0.1,
+  joinBuffer: 14,          // End reserve for long vehicles and yaw.
+  timingReserve: 0.10,    // Additional steering time on either side of ordinary traffic.
+  sweepMargin: 0.3,
+  siteStep: 2,
+  rowOffset: 0.6,
+  rowSpan: 4.6,
+  planAttempts: 12,
+  planChoices: 2,
+  approachSeconds: 1.85,
+  order: ['flatOut', 'mediumDense', 'dense'],
   sections: {
-    easy: {
-      flowSpeed: 140,         // Free-flow speed in km/h before scaling.
-      headway: 2.2,           // Arithmetic mean within a platoon, seconds.
-      between: [3.5, 8],      // Uniform rest between platoons, seconds.
-      minGap: 30,             // Absolute bumper gap in metres.
-      heavyShare: 0.05,       // Trucks and buses combined.
-      density: 2.1,           // Vehicles per 100 m across all lanes.
-      duration: [10, 15], routes: 3, margin: 1, // Seconds, guided lines and side clearance in metres.
-      forkSeconds: 5.6, brakeEvery: 0, approachKmh: 185, // Fork duration, brake interval and closing speed.
-      timing: [0.87, 1.2],    // Duration multiplier range.
+    flatOut: {
+      metres: [1500, 3000], weight: 1, flowSpeed: 140, headway: 2.2,
+      between: [3.5, 8], minGap: 30, heavyShare: 0.05, density: 2.1,
+      margin: 0.55, brakeSpacing: [47, 56], forkSeconds: 5.6, timing: [0.86, 1.2],
+      threadChance: 0.52, requiredShare: 0.09, brakeChance: 0, liftChance: 0,
     },
-    medium: {
-      flowSpeed: 110,         // Free-flow speed in km/h before scaling.
-      headway: 1.6,           // Arithmetic mean within a platoon, seconds.
-      between: [2.5, 5],      // Uniform rest between platoons, seconds.
-      minGap: 20,             // Absolute bumper gap in metres.
-      heavyShare: 0.08,       // Trucks and buses combined.
-      density: 3.9,           // Vehicles per 100 m across all lanes.
-      duration: [20, 30], routes: 2, margin: 0.6, // Seconds, guided lines and side clearance in metres.
-      forkSeconds: 5, brakeEvery: 5, approachKmh: 66, // Fork duration, brake interval and closing speed.
-      timing: [0.76, 1.24],   // Duration multiplier range.
+    mediumDense: {
+      metres: [1000, 2000], weight: 1.2, flowSpeed: 110, headway: 1.6,
+      between: [2.5, 5], minGap: 20, heavyShare: 0.08, density: 3.9,
+      margin: 0.44, brakeSpacing: [46, 54], forkSeconds: 4.7, timing: [0.85, 1.18],
+      threadChance: 0.74, requiredShare: 0.24, brakeChance: 0.055, liftChance: 0.26,
     },
-    hard: {
-      flowSpeed: 100,         // Free-flow speed in km/h before scaling.
-      headway: 1.4,           // Arithmetic mean within a platoon, seconds.
-      between: [2, 3.5],      // Uniform rest between platoons, seconds.
-      minGap: 12,             // Absolute bumper gap in metres.
-      heavyShare: 0.12,       // Trucks and buses combined.
-      density: 4.7,           // Vehicles per 100 m across all lanes.
-      duration: [8, 12], routes: 2, margin: 0.4, // Seconds, guided lines and side clearance in metres.
-      forkSeconds: 4, brakeEvery: 2, approachKmh: 64, // Fork duration, brake interval and closing speed.
-      timing: [0.78, 1.22],   // Duration multiplier range.
+    dense: {
+      metres: [600, 1200], weight: 1, flowSpeed: 100, headway: 1.4,
+      between: [2, 3.5], minGap: 12, heavyShare: 0.12, density: 4.7,
+      margin: 0.34, brakeSpacing: [37, 49], forkSeconds: 4, timing: [0.86, 1.2],
+      threadChance: 0.96, requiredShare: 0.36, brakeChance: 0.19, liftChance: 0.16,
     },
+  },
+  minimap: {
+    size: 120, left: 0, bottom: 14, lookahead: 360, sensitivity: 1,
+    green: '#326349', amber: '#94611f', red: '#902f36',
+    smoothing: 0.15, hz: 30, window: 64,
   },
 };
 

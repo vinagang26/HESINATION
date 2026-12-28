@@ -1,5 +1,5 @@
 import {
-  CylinderGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Color, Float32BufferAttribute,
+  ShaderChunk, CylinderGeometry, InstancedMesh, Matrix4, MeshStandardMaterial, Color, Float32BufferAttribute,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -106,14 +106,18 @@ export function fleet(scene) {
   const tail = new MeshStandardMaterial({ color: 0x780008, emissive: 0xee0712, emissiveIntensity: 0.8 });
   // Opaque screen-door fade keeps depth, blur and all three instanced
   // materials in sync without sorting or extra transparent draws.
-  const rear = { value: 0 }, fade = { value: 0 };
+  const rear = { value: 0 }, fade = { value: 0 }, sight = { value: 0 };
   for (const material of [paint, trim, tail]) {
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, { rear, fade });
+      Object.assign(shader.uniforms, { rear, fade, sight });
       shader.vertexShader = 'varying float rearZ;\n' + shader.vertexShader.replace(
         '#include <begin_vertex>', '#include <begin_vertex>\n rearZ = instanceMatrix[3].z;');
-      shader.fragmentShader = 'varying float rearZ; uniform float rear, fade;\n' +
-        shader.fragmentShader.replace('#include <clipping_planes_fragment>', `
+      // Preserve contrast for distant braking decisions. Fade into the
+      // existing fog before the planning horizon without moving either camera.
+      const fog = ShaderChunk.fog_fragment.replace('fogFactor );',
+        'min(fogFactor, 0.72 + 0.28 * smoothstep(sight, sight + 45.0, vFogDepth)) );');
+      shader.fragmentShader = 'varying float rearZ; uniform float rear, fade, sight;\n' +
+        shader.fragmentShader.replace('#include <fog_fragment>', fog).replace('#include <clipping_planes_fragment>', `
           #include <clipping_planes_fragment>
           if (rearZ > rear) {
             float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
@@ -126,6 +130,7 @@ export function fleet(scene) {
   const matrix = new Matrix4();
   return (cars, behind = Infinity) => {
     rear.value = rearFadeStart();
+    sight.value = traffic.sightMetres;
     fade.value = Math.max(1, freeLook.fadeDistance);
     for (const pool of pools.values()) pool.cars.length = 0;
     for (const car of cars) {

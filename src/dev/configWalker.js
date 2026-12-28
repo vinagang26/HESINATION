@@ -11,7 +11,7 @@ function cacheFor(path) {
   if (/^sound\.manual\.(exhaust|clunk|grind)\./.test(path) && !/\.(level|bangChance|popLevel|pitchVariation)$/.test(path)) return 'scene';
   if (/^police\.levels\.\d+\.startGapM$/.test(path)) return 'run';
   // The current schedule, approach and reference speed survive edits.
-  if (/^traffic\.(order\.|hardInterval\.|firstMetres|approachSeconds|baseSpeedMultiplier|sections\.\w+\.(duration\.|flowSpeed))/.test(path)) return 'run';
+  if (/^traffic\.(?!minimap\.|label|overlay)/.test(path)) return 'run';
 }
 
 export function* walkConfig(object, parents = []) {
@@ -21,6 +21,7 @@ export function* walkConfig(object, parents = []) {
       yield* walkConfig(value, parts);
     } else if (parents.length && (value === null || ['number', 'string', 'boolean'].includes(typeof value))) {
       const path = parts.join('.');
+      if (path.startsWith('traffic.order.')) continue; // IDs are wired to keyboard controls.
       const field = { object, key, parents, path, initial: value, cache: cacheFor(path) };
       if (value === null) {
         // Optional numbers (vehicle speed) inherit when the editor is empty.
@@ -39,6 +40,8 @@ export function* walkConfig(object, parents = []) {
         if (['traffic.siteStep', 'traffic.models.pillarSpacing', 'traffic.models.ribSpacing'].includes(path)) {
           field.range[0] = value / 10;
         }
+        if (/\.(threadChance|requiredShare|brakeChance|liftChance|repeatWeight)$/.test(path)) field.range = [0, 1];
+        if (path === 'traffic.minimap.left') field.range = [0, 60];
         if (path === 'wind.streakScale') field.range[0] = 1;
       }
       yield field;

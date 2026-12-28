@@ -28,7 +28,7 @@ Number shortcuts also work on the numeric keypad.
 | F | Toggle performance stats and the shortcut guide. |
 | L / P | Toggle planned routes / current traffic pattern. |
 | K | Highlight the steering wheel and its axis. |
-| 0 / 1 / 2 / 3 / 4 | Select Auto / Easy / Medium / Hard / Mix traffic. |
+| 0 / 1 / 2 / 3 | Select Auto / Flat Out / Medium Dense / Dense traffic. |
 | 5 / 6 | Toggle motion blur / camera roll. |
 | 7 | Toggle the high-speed effect while driving with the F guide visible. |
 | [ / ] | In the production build, subtract / add 5,000 points while driving with the F guide visible. This invalidates records. |
@@ -118,55 +118,40 @@ The `streakStarted` and `streakBroken` events have no payload.
 A crash freezes the view. After 0.6 seconds, click **R Restart** or press **R**
 to start a fresh run. Click **Menu** to return to the main menu.
 **P** toggles the current pattern, including on the
-crash frame. **L** shows the planned routes. For a full-throttle run, hold
-**W** and steer along **blue** from the approach through each fork. On the
-other routes, orange marks braking. The lines rejoin near lane centres,
-but arriving at a different speed can change which turns you can make.
-The overlays and manual selection persist across restarts.
+crash frame. **L** shows planned lines and vehicle classes in chase view.
+Blue means throttle, pale yellow means lift and orange means brake. A line
+shows one simulated arrival. If you arrive later, time your turn from the
+moving cars. **F** shows the sector name and shortcuts. These overlays
+and your manual selection persist across restarts.
 
-### Traffic sections
+### Traffic sectors
 
-| Key | Section | Time | NPC km/h | Target per 100 m | Headway | Between groups | Minimum gap | Trucks and buses |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Easy | 10–15 s | 140 | 2.1 | 2.2 s | 3.5–8 s | 30 m | 5% |
-| 2 | Medium | 20–30 s | 110 | 3.9 | 1.6 s | 2.5–5 s | 20 m | 8% |
-| 3 | Hard | 8–12 s | 100 | 4.7 | 1.4 s | 2–3.5 s | 12 m | 12% |
+| Key | Sector | Length in Auto | Cruise km/h | Target per 100 m | Minimum bumper gap | Heavy share target |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Flat Out | 1,500–3,000 m | 140 | 2.1 | 30 m | 5% |
+| 2 | Medium Dense | 1,000–2,000 m | 110 | 3.9 | 20 m | 8% |
+| 3 | Dense | 600–1,200 m | 100 | 4.7 | 12 m | 12% |
 
-The default cycle runs Easy → Medium → Hard → Easy. The timer counts active
-play time even below the flow speed. Hard starts are 30–60 seconds apart.
-Density and clearance blend around boundaries. The first Easy group after
-Hard runs at 120 km/h before returning to 140. A faster follower matches the vehicle ahead before it can consume
-the reserved bumper gap.
+**0** follows the road odometer. A new Auto run starts in Flat Out or
+Medium Dense. Every join can occur, including one repeat in a row.
+Selection uses its own random stream. Stopping freezes sector progress
+while civilians continue driving. Manual keys start a fresh approach
+without resetting the score, clock or car. Returning to Auto resumes at
+the current road distance. Sectors are independent of game difficulty.
 
-**1**, **2** and **3** lock a section for practice. **4** selects Mix. Each
-new stretch picks a different difficulty at the next junction, keeping Medium
-between Easy and Hard on the way up. **0** returns to the live automatic
-schedule. Changing modes gives you a clear approach without resetting speed
-or score. **L** shows the routes and vehicle classes in chase view.
+Flat Out keeps a maximum-speed line open. In Medium Dense, set up early
+for an offset pair or lift for a different line. Dense can put the next
+opening across the road with too little time to cross at full speed.
+Brake before the first group and turn as you clear its rear. The planner
+simulates the actual car, including yaw and lateral momentum, and checks
+moving sightlines from chase and cockpit. Only the debug guide shows routes.
+Traffic never reads points, heat, police pressure or previous crashes.
 
-Each lane draws groups of one to five vehicles. Within a group, the table
-gives the arithmetic mean of a log-normal draw. The planner multiplies the
-time by the section speed in m/s, applies the floor, then adds both half
-lengths to get the centre spacing. The group continues across junctions.
-If a car would block a route or hide a hazard, the generator tries other
-gaps and positions. Removing an unsafe placement can leave a longer opening
-than the sampled interval. A route separator is preferred when space permits.
-Among clear layouts the planner favours a passing option, varied lane
-openings and fewer long gaps. It never reads score, stars or the cruiser.
-
-The planner runs the driving simulation for each line. Easy has three guided
-lines with 1 m side clearance. Medium and Hard have two with 0.6 m and 0.4 m
-respectively, and braking cues roughly every five and two seconds. The blue
-full-throttle line varies the Easy crossing and sometimes bends toward
-the outer divider. It has a 28 cm planning margin across sections.
-
-Visibility uses rays to the centre of the rear roofline against 3D vehicle
-boxes. It checks both the lagging chase camera and offset cockpit eye on
-the planned lines at least 0.8 seconds before possible bumper contact.
-Three more samples check the rear panel behind tall vehicles over the next 0.3 seconds.
-The surviving steering inputs already include lateral acceleration, turn-in,
-speed fade and yaw. This checks the planned approaches, without assuming the
-player can recover from any missed turn. Collision itself remains 2D.
+The bottom-left circle shows 360 m of upcoming road. From the white marker,
+read upward. Green indicates flow, amber indicates denser traffic and red
+indicates congestion. Colours follow local spacing, occupied lanes, speed
+and density. Use the road itself to time your braking. Hide the map with
+the HUD using **U**. It clears on crash, capture and menu, and hides on pause.
 
 ## Tuning
 
@@ -185,17 +170,23 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
   while driving to compare frame times.
 - `handling.oversteer` sets the speed and steering thresholds, slide and recovery.
 - `laneCount` sets the highway width. The driving line is tuned for four lanes.
-- `traffic.baseSpeedMultiplier` scales the section `flowSpeed` in km/h.
-  Each entry in `traffic.vehicles` supplies body dimensions and an optional
-  `speed` override in km/h. A null value inherits the current section speed.
-- `traffic.sections` holds the headway mean, between-group interval, minimum
-  gap, heavy share and density. The `approachKmh` setting is the planned
-  speed above traffic after braking.
-- `traffic.headwaySigma` adjusts the spread of the log-normal draws.
-- `traffic.hardInterval` controls the range between Hard starts.
-  `traffic.transitionSeconds` controls blending around boundaries.
-- `traffic.laneOffset` limits the shift from lane centre in metres.
-- `traffic.revealSeconds` sets the minimum warning on both views.
+- `traffic.sections.flatOut`, `mediumDense` and `dense` hold length ranges
+  (`metres`), selection `weight`, density, following gaps, truck share,
+  `threadChance`, `requiredShare`, `liftChance`, `brakeChance` and the
+  spacing between successive openings (`brakeSpacing` in metres).
+- `traffic.transitionMetres` blends neighbouring profiles. `flowStepKmh`
+  limits how quickly the base cruise changes. `speedVariationKmh` and
+  `heavySlowKmh` vary individual cruise speeds. An explicit vehicle-class
+  speed overrides inheritance. `followDecel` and `followAccel` tune following.
+- `traffic.threadClearance` gives the nominal side gap range in metres.
+  `reactionSeconds`, `brakeReserve`, `sightMetres`, `revealSeconds`,
+  `sightPadding` and `panelWindow` govern approach and visibility checks.
+- Restart for a comparable road after changing traffic. Existing vehicles
+  and queued boundaries are retained during live edits. Geometry changes
+  need a reload. The backtick panel marks cached values.
+- `traffic.minimap` updates live. Adjust size, left and bottom offsets in
+  pixels, three hex colours, lookahead and window in metres, sensitivity,
+  smoothing and redraw rate. The HUD limits the diameter on smaller screens.
 - `rules` sets collision margins, pass thresholds, paint contact limits and effects, and restart delay.
 - `scoring` sets awards, setup percentages, streak timing, traffic sampling, popups and the debug step.
 - `lights` adjusts rear LED and lens intensity.
@@ -225,55 +216,35 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 
 ## Traffic checks and benchmarks
 
-See [the gameplay report](GAMEPLAY-01-02.md) for matched seeds, measurement
-definitions and playtest cases. Run `SURVEY=full node scripts/gameplay.js`
-for pursuit, recovery, sight and traffic measurements. Use
-`TRAFFIC_KMH=400 node scripts/traffic.js` for the higher-speed planner
-stress test. This override lives only in the benchmark process.
+See [the iteration report](GAMEPLAY-01-02.md) for measurements and caveats.
+These diagnostics run under Node only. The live game always keeps pursuit.
 
-Run `node scripts/traffic.js` for 200 seeds per mode at default settings
-and again with 70% of each section margin and 125% of its density target.
-It replays the full-throttle and guided paths at 120 Hz, checks live gaps
-and first visibility, and separately brakes to a stop in each fixed section.
-The first fork is excluded from density statistics to omit the clear approach.
-`rejected` counts failed sight checks across all proposed layouts, including
-retries. `omitted` counts gaps longer than the configured rest window after
-placements were dropped. Use `CAPACITY=1 node scripts/traffic.js` to measure
-sustained density with the budget set to the physical ceiling.
+```sh
+npm test
+npm run build
+TRAFFIC_SEEDS=128 node --test test/traffic.test.js test/police.test.js test/sectors.test.js
+node scripts/straight.js
+node scripts/traffic.js
+TRAFFIC_KMH=400 node scripts/traffic.js
+DETAIL=1 node scripts/sectors.js
+SURVEY=full SCENARIO=launch,exact,brake node scripts/gameplay.js
+POLICE=0 SCENARIO=early,late,recover,correct node scripts/gameplay.js
+SECTION=dense SEED=14 DETAIL=1 SCENARIO=exact node scripts/gameplay.js
+```
 
-The 200-seed fixed-section runs below use five forks after the initial
-approach, starting at 325 km/h. Capacity is measured by saturating the
-generator at default margins. It is an estimate for this planner. The
-stress run uses narrower margins and can fit more traffic.
+The 200-seed traffic benchmark replays the reference and alternate routes
+at 120 Hz, then repeats with 125% density and 70% ordinary clearance.
+It checks live spacing, first reveal, impact, paint and a separate emergency
+stop. Only Flat Out requires a continuous 325 or 400 km/h replay. The
+400 km/h override is process-local. The normal driving limit stays 325.
+The straight benchmark compares fixed lateral positions with planned inputs.
 
-| Section | Capacity per 100 m | Default per 100 m | Stress per 100 m | Minimum / median bumper gap | Heavy share | Visibility rejections |
-| --- | --- | --- | --- | --- | --- | --- |
-| Easy | 2.32 | 2.10 | 2.38 | 30.0 / 153.4 m | 4.9% | 16.4% |
-| Medium | 4.12 | 3.86 | 4.17 | 20.0 / 82.8 m | 8.1% | 51.1% |
-| Hard | 4.87 | 4.60 | 4.98 | 12.5 / 69.3 m | 12.0% | 68.3% |
-
-Retries favour sites that leave all routes open. Accepted within-group gaps
-averaged 2.37, 1.76 and 1.59 seconds. At default settings, omitted placements
-left openings above the usual rest window in 735 of 5,419 Easy gaps, 489 of
-4,063 Medium gaps and 686 of 2,998 Hard gaps. The metre floors held throughout.
-
-Run `node scripts/straight.js` to compare straight driving from the normal
-200 km/h start, straight driving along the three dividers and both edges
-at 325 km/h, and a 325 km/h replay of the blue route. Rates use total
-points divided by total minutes driven up to impact or 60 seconds, including
-the approach. Set `TRAFFIC_SEEDS` to change the default of 128 seeds per
-line and section.
-
-Run `node --test` to check the default traffic settings headlessly with the
-game's steering, braking and collisions. Use `TRAFFIC_SEEDS=128 node --test`
-for a larger run. The full-throttle tests replay steering at 120 Hz with
-no braking or resets at joins. They hold 325 km/h for at least 15 seconds
-in Easy, 30 in Medium, 12 in Hard, 30 in Mix and 60 in Auto.
-Tests also check lane containment, encounter rates and mesh
-retirement at maximum FOV. They report lane availability from left to right.
-At each metre after the first stretch, they check whether the whole player car
-fits on the lane centreline without touching an NPC. A clear sample says
-nothing about whether a driver can stay in that lane through the next turn.
+The sector survey checks adjacent pairs against body width, longitudinal
+overlap and real driving inputs. `SCENARIO=exact` follows all planned pedals.
+`flatPedal` ignores lifts and brakes. `brake` alternates available paths.
+`SECTION=dense` starts with the normal score. `SCENARIO=dense` starts
+at three stars. `POLICE=0` isolates the road. Set `TRAFFIC_SEEDS`,
+`GAMEPLAY_SECONDS` and `SEED` for reproducible comparisons.
 
 ## Project structure
 
@@ -283,7 +254,7 @@ nothing about whether a driver can stay in that lane through the next turn.
 - `config.js` defines tuning defaults. `settings.js` connects preferences to controls and storage.
 - `drive.js` simulates handling and gears. `scoring.js` tracks awards and streaks. `sound.js` synthesizes driving audio.
 - `police/` tracks the gap and stars, steers the non-colliding cop model and synthesizes its siren. Tune the chase in `config.js` under `police`.
-- `traffic.js` runs traffic and collisions. `sections.js` schedules difficulty. `vehicles.js` renders the fleet.
+- `traffic.js` runs traffic and collisions. `sections.js` schedules distance-based sectors. `vehicles.js` renders the fleet.
 - `path.js` plans forks. `scatter.js` places traffic and checks visibility. `pathOverlay.js` draws routes.
 - `highway.js` builds the road. `roadside.js` adds scenery. `lighting.js` sets up rendering and lights.
 - `amg.js` loads and animates the car. `rim.js` measures the wheel. `hands.js` poses the driver’s hands and arms.
@@ -293,6 +264,7 @@ nothing about whether a driver can stay in that lane through the next turn.
 
 ### src/ui/
 
+- `trafficMap.js` samples local congestion and draws the circular road preview.
 - `pauseMenu.js` handles pause state and navigation. `pauseMenu.css` styles the menu.
 
 ### src/dev/

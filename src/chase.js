@@ -100,7 +100,7 @@ export class Chase {
     if (wind.shake) {
       for (const car of cars) {
         if (car.ahead > 0) break;
-        const closing = forward - (car.speed ?? flowKmh(traffic.sections.easy) / 3.6);
+        const closing = forward - (car.speed ?? flowKmh(traffic.sections.flatOut) / 3.6);
         if (closing <= 0 || car.ahead <= -closing * dt || this.kicked.has(car)) continue;
         this.kicked.add(car);
         const dx = car.x - drive.x - drive.lateralSpeed * (car.ahead / closing);

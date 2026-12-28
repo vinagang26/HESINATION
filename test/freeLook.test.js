@@ -152,12 +152,12 @@ test('both reversed cameras cover the pursuit and retain traffic through the fad
   const gap = Math.max(...Object.values(police.levels).map(l => l.startGapM));
   assert.equal(rearFadeStart(), gap + freeLook.rearMargin);
   for (const inside of [false, true]) {
-    const run = new Traffic(Math.random, 'easy', { speed: 0 });
+    const run = new Traffic(Math.random, 'flatOut', { speed: 0 });
     const cop = new CopAI(drive, run.scoring);
     const cars = [rearFadeStart() + freeLook.fadeDistance + 1, rearFadeStart() + 1, cop.z]
       .map(z => ({ type: traffic.vehicles.sedan, x: 3, at: -z, ahead: -z, passed: true }));
     run.cars = [...cars];
-    run.step(1 / 120, drive, flowKmh(traffic.sections.easy) / 3.6 / 120, 1 / 120, inside);
+    run.step(1 / 120, drive, flowKmh(traffic.sections.flatOut) / 3.6 / 120, 1 / 120, inside);
     assert.deepEqual(run.cars, cars.slice(1));
     chase.update(0, drive, [], 180);
     const cam = inside ? rear.pose(16 / 9) : chase.camera;

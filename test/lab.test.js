@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import * as config from '../src/config.js';
 import { fields, loadVariants } from '../src/lab/variantLoader.js';
 import { createLab } from '../src/lab/labState.js';
-import { rollingDrive, sampleHz } from '../src/path.js';
+import { rollingDrive, sampleHz, steering } from '../src/path.js';
 import { Traffic } from '../src/traffic.js';
 import { courseStart, courseSeed, seededRandom, courseKmh } from '../src/lab/labCourse.js';
 
@@ -30,13 +30,8 @@ function replay(seed, reference) {
   let fork = run.forks[0];
   while (run.time < 60) {
     layout.push(fork.cars.map(c => [c.x, c.at, c.speed, c.type.label]));
-    let target, dir;
     for (const p of (reference ? fork.fast : fork.paths[0]).points) {
-      if (target !== p.target) {
-        target = p.target;
-        dir = Math.sign(target - drive.x);
-      }
-      if (dir * (target - drive.x) < 0.85) dir = 0;
+      const dir = steering(drive, p.target);
       const input = { ...p.input, left: dir < 0, right: dir > 0 };
       for (let j = 0; j < 120 / sampleHz; j++) {
         const before = drive.distance;

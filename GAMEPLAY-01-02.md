@@ -1,6 +1,10 @@
 # HESINATION · Gameplay 01 + 02
 
-**Ready for playtesting on main.** Baseline `072152a` and the local changes used identical seed ranges. The old game sometimes arrested a driver several lanes away. Easy's full-throttle route also missed almost every useful pass. **All 200 zero-pass, full-throttle runs still ended in a valid capture** after the changes. Precise driving may now buy too much time. Human testing should decide the difficulty.
+**Milestone 02, iteration 2 is implemented locally on main and awaits developer playtesting.** See the [current results](#iteration-2-implementation-and-testing). The earlier measurements and reproduction commands below describe the first build and its old controls.
+
+## Iteration 1 archive
+
+**First playtest build.** Baseline `072152a` and the local changes used identical seed ranges. The old game sometimes arrested a driver several lanes away. Easy's full-throttle route also missed almost every useful pass. **All 200 zero-pass, full-throttle runs still ended in a valid capture** after the changes. Precise driving may now buy too much time. Human testing should decide the difficulty.
 
 ## Matched replays
 
@@ -112,7 +116,7 @@ Keep difficulty selection separate.
 | Medium Dense | Read staggered traffic early and choose between threading, lifting and braking. |
 | Dense | Weave and brake. Sometimes threading preserves speed while braking opens a safer route. Occasionally an earlier choice commits the driver to a readable thread. |
 
-### Milestone 02, iteration 2 · Planned
+### Milestone 02, iteration 2 · Approved brief
 
 Auto starts in Flat Out or Medium Dense. Vary sector lengths by road distance,
 with enough time at speed to recognise each rhythm without a label. Choose
@@ -136,5 +140,143 @@ Add a circular bottom-left minimap in this iteration. Colour the road by
 traffic ahead so players can anticipate congestion within a sector. Follow
 [the minimap palette](THEME.md). Keep the road readable without the map.
 Distance scoring stays in Milestone 04 and physical police judgement in 05.
+
+---
+
+## Iteration 2 implementation and testing
+
+**Awaiting developer review.** The three sectors reached their average threading targets in automated drives. The biggest playtest risk is pursuit. On the Auto reference line the cruiser caught 31 of 64 drivers. In 27 cases capture came during braking or within three seconds of releasing the brake. The live police rules, capture checks, scoring, stars, car, transmission, cameras, audio, menu and opening remain unchanged.
+
+### Road and controls
+
+**0** resumes Auto. **1** locks Flat Out, **2** Medium Dense and **3** Dense. Both number rows work. **4** is unassigned. **F** shows the sector and guide, **P** the formation, **L** the chase-view reference lines. Blue represents throttle, yellow lift and orange brake. Manual selection regenerates a clear approach, retains car state and score and persists on retry. No route appears in normal play.
+
+A separate seeded stream draws sector boundaries from forward world metres. Auto can start in either of the first two sectors. Relative weights are 1, 1.2 and 1. Repeats have a 0.42 weight multiplier and a two-sector cap. Density, flow, clearances, headways and encounter probabilities blend over 520 m. Base cruise changes by at most 16 km/h per group. Existing vehicles continue across joins. Placement projects the reference driver's arrival into each moving group. Visible traffic never gets replaced to fix a missed turn.
+
+Cruise normally varies by up to 9 km/h. Heavy vehicles favour a pace 6 km/h lower. Small groups can match speed, with different cruising speeds around them. Leaders advance first. Followers anticipate closing speed using discrete braking distance and ease back to cruise. The generator reserves the bumper interval through the predicted crossing. Lane changes remain deferred.
+
+The circular HUD map samples 360 m ahead in 25 overlapping windows. It combines density, occupied lanes, bumper spacing and cruising speed. It redraws at most 30 times per simulated second and blends the traffic line over 150 ms. Only that line uses muted green, amber and red. The white marker stays fixed. Press **U** to hide the HUD. Pause, menu, crash and capture hide the map. A fresh road resets the filter.
+
+### Matched road measurements
+
+The baseline is local **df7a841**. The comparison used copies of the same pair detector and probe on each source tree, seeds 1–64, 60 seconds each, 325 km/h start, Auto gearbox, assists on, 120 Hz physics, no police. The old reference held full throttle. The new reference uses the indicated pedals. Tables pair the old and new controls by number. The layouts change with the generator.
+
+| Old → new | Cars within 100 m, time mean | Reachable pair every, s | Target, s | Clean threads executed | Longest empty spell, s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Easy → Flat Out | 2.09 → 2.02 | 240.0 → 10.64 | 8–15 | 0 → 344 | 1.28 → 3.20 |
+| Medium → Medium Dense | 3.84 → 3.40 | 65.08 → 7.18 | 5–10 | 0 → 494 | 0.48 → 1.80 |
+| Hard → Dense | 4.58 → 4.28 | 46.27 → 5.87 | 3–7 | 14 → 598 | 0.53 → 0.83 |
+| Auto | 2.93 → 2.83 | 101.05 → 8.05 | — | 2 → 442 | 1.50 → 3.95 |
+
+The interval is total exposure divided by demonstrated reachable pairs, so it can exceed the 60 s run length. Empty means no car alongside or within the next 80 m. The longest stretches without a demonstrated thread, including run edges, were 38.39, 24.65, 38.28 and 32.93 s respectively. Dense can have consecutive braking encounters. Average frequency does not guarantee regular spacing.
+
+| New road | Generated pair geometries | Reachable | Staggered reachable | Optional confirmed | Required at throttle | Committed on chosen line | Executed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Flat Out | 381 | 361 | 129 | 306 | 31 | 326 | 344 |
+| Medium Dense | 607 | 535 | 152 | 280 | 131 | 481 | 494 |
+| Dense | 772 | 654 | 198 | 256 | 200 | 479 | 598 |
+| Auto | 536 | 477 | 153 | 293 | 90 | 409 | 442 |
+
+- The detector scans encountered civilian pairs, including incidental openings. Adjacent cars must give the 2.02 m body positive room, at most 0.75 m spare per side on average and at most 8 m longitudinal offset with simultaneous body overlap. A staggered pair has no overlap between the two NPC bodies along the road. Each pair is counted once. A lone pass or a wide passage cannot qualify.
+- Executed requires the player between both cars and two clean exits within one metre, using the live yaw and clearance checks. Reachability also accepts an independent steering attempt from about 1.5 s back. A failed probe is inconclusive. The reference line missed no intentionally placed pair. These diagnostics give no additional points.
+- Optional means a demonstrated bypass. Required counts full-throttle arrivals where overlapping outer vehicles block both sides to the lateral limits, after collision insets. Braking can change that timing. The remaining pairs have uncertain alternatives. Commitment is a separate, overlapping estimate. From the chosen line 0.8 s before crossing, even an acceleration-limited lateral reach estimate cannot clear either outside edge. A driver could have picked another line earlier. These measurements apply to the tested approaches.
+
+### Distance and duration
+
+Completed Auto sectors in the same 64 runs. Observed values are minimum / mean / maximum. Constant-speed times are the configured length ranges divided by speed. The reference car spends time accelerating after braking. All nine joins occurred, including 20 Flat Out → Dense, 22 Dense → Flat Out and 29 same-sector joins. The initial lengths remain provisional.
+
+| Sector | Observed metres | Observed seconds | At 200 km/h, s | At 325 km/h, s |
+| --- | --- | --- | --- | --- |
+| Flat Out | 1,551 / 2,129 / 2,998 | 17.2 / 23.9 / 33.2 | 27–54 | 16.6–33.2 |
+| Medium Dense | 1,001 / 1,443 / 1,991 | 11.2 / 16.9 / 28.4 | 18–36 | 11.1–22.2 |
+| Dense | 618 / 852 / 1,127 | 6.9 / 10.6 / 16.3 | 10.8–21.6 | 6.6–13.3 |
+
+### Braking and visibility
+
+Starting with full throttle at 325 km/h, the unchanged Drive took **2.025 s and 153.02 m** to reach 220, **3.30 s and 220.05 m** to reach 160 and **4.65 s and 268.51 m** to reach 100. The planning horizon increased from 281 to 445 m, with a fill buffer. The vehicle shader preserves distant traffic contrast within the 375 m decision horizon and fades back into road fog before new groups appear. Camera settings are unchanged.
+
+Alternating openings force a lateral transfer of roughly six metres. The planned speed comes from longitudinal room after body lengths and the time needed to steer across. The warning calculation runs Drive from the limiter through 0.95 s reaction plus 0.24 s reserve and braking, subtracts civilian travel, then adds body and setup space. A slower arrival recomputes stopping distance while accelerating. Ordinary encounters retain the 0.8 s minimum. The planner also tests the braking decision window from both views, including a rear-panel check behind sedans. Earlier experiments caught 31 cockpit panel obstructions on the Auto braking approach. Including low cars, padding the rays and sampling more often removed those failures in the repeated survey.
+
+| Road, 3,840 s each | Complete brake groups | Mandatory from actual decision speed | Mandatory at 325 | Planned minimum speed range, km/h | Mean reduction, km/h | Warning closing distance, m |
+| --- | ---: | ---: | ---: | --- | ---: | --- |
+| Flat Out | 0 | 0 | 0 | — | — | — |
+| Medium Dense | 40 | 0 | 0 | 158–179 | 153 | 179–194 |
+| Dense | 118 | 11 | 27 | 144–159 | 154 | 198–213 |
+| Auto | 33 | 3 | 4 | 148–177 | 155 | 166–208 |
+
+A brake cue is a demonstrated safe response. To count mandatory braking we gave the driver immediate coasting with no residual throttle and instantaneous access to the steering speed limit. We compared the most lateral travel possible between moving cross-sections against the clear transfer required by the collision-inset widths. Failure gives a lower bound for this approach. Starting slower or lifting before the warning can change the result. The reference speed reductions include a safety margin. A faster clean crossing may be possible. Dense had 19 successive brake-group joins, including already slower approaches.
+
+A separate survey used moving chase and cockpit cameras, an approximate seat anchor and rear-panel rays at 40 Hz. There were **zero obstructed braking warnings** across 41 launch, 38 Auto reference, 39 alternate and 145 forced Dense decision windows. This includes incomplete groups at the observation limit. The 0.8–0.5 s tall-vehicle panel survey also recorded zero obstructions across 5,073, 5,538, 5,533 and 7,684 encounters respectively. No test models every pillar, screen contrast or human recognition time.
+
+### Stress and recovery
+
+The 200-seed benchmark covers three fixed sectors and Auto, both path policies, normal and stressed configurations. Stress uses 125% target density and 70% ordinary margin. The earlier benchmark included a fifth mode. Totals cover different numbers of groups, so compare densities and failures. Fixed generated density excludes the first approach and uses the moving road frame.
+
+| Metric | Iteration 1 | Iteration 2 |
+| --- | --- | --- |
+| 325 km/h generated cars per 100 m, keys 1 / 2 / 3 | 2.10 / 3.86 / 4.60 | 2.03 / 3.36 / 4.26 |
+| 400 km/h generated cars per 100 m, keys 1 / 2 / 3 | 2.08 / 3.80 / 4.54 | 2.02 / 3.31 / 4.11 |
+| 325 / 400 encounters | 183,749 / 208,980 | 220,390 / 285,506 |
+| Planned impact / late first reveal / spacing violation / solver error | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+
+No planned paint contacts or off-pace Flat Out ticks. Each speed included 22,400 measured groups after the initial approach. Across all planning calls, including prefetch, 325 / 400 had 14,506 / 16,609 rejected layout attempts, 170 / 174 fallback draws and 369,030 / 766,795 failed candidate sight checks. Fallback tries an ordinary sweep with the same safety checks. No accepted encounter lacked a replayable response in this sample. The 400 km/h limit applies only to the offline process.
+
+| 64 road-only runs each | Auto crashes | Dense crashes |
+| --- | ---: | ---: |
+| Exact planned inputs | 0 | 0 |
+| Brake 150 ms early, original steering clock | 0 | 1 |
+| Brake 150 ms late, original steering clock | 6 | 26 |
+| Brake 150 ms late, correct using speed and road position | 0 | 0 |
+
+A late brake changes when the car reaches the second opening. Reusing the original turn time can put the player into the next SUV. Auto seeds **6, 26, 27, 33, 54, 58** reproduce this. Dense 14 hits at about 9 s and Dense 10 also fails with early braking. After correcting by position the late-braking sets cleared with no paint. In Auto, a fixed 50 ms input delay, a 25 cm starting offset and missing the first 100 ms of each turn with steering correction each cleared 64/64. Delaying all inputs 100 ms crashed 8/64. Holding throttle over the original steering clock crashed 40/64. This last experiment cannot prove that a different fast line is impossible. All 64 six-minute launches and 64 six-minute limiter starts cleared without police. All three 128-seed planned straight-benchmark sets survived.
+
+### Pursuit remains unresolved
+
+Same 60 s limit, live capture rules. Fixed-sector rows start at 15,000 points. The alternate policy can only choose among available safe paths, so it differs from the old guided braking policy.
+
+| Driver | First iteration captures | Iteration 2 captures | Iteration 2 crashes |
+| --- | ---: | ---: | ---: |
+| 200 km/h launch | 0 | 37 | 0 |
+| Auto reference | 0 | 31 | 0 |
+| 100 ms delay | 1 | 27 | 3 |
+| Guided / alternate | 64 | 36 | 0 |
+| Three stars, keys 1 / 2 / 3 | 64 / 25 / 24 | 64 / 64 / 64 | 0 / 0 / 0 |
+
+At the normal score forced Dense had **60/64 captures**, 49 during or within three seconds of braking. The three mandatory Auto cases, seeds **6, 26, 27**, all ended in capture near the brake. All eleven mandatory Dense cases also ended in capture. Dense **14, 61 and 62** were caught at 7.62, 12.72 and 31.64 s. None of nine constant steering and pedal combinations interrupted those final holds cleanly. Other captures had possible interruptions. No proof covers all earlier evasive choices. All surveyed arrests passed the alignment, visibility and corridor checks with zero invalid hold ticks. Pursuit still lacks physical traffic avoidance. Carry these seeds into Milestone 05 without adapting traffic to the cruiser.
+
+### Performance and limitations
+
+In an isolated Node run, Drive plus traffic averaged 0.16 / 0.20 / 0.23 / 0.18 ms of wall time per simulated second in fixed-key order then Auto. The slowest measured tick was 4.9 ms. A parallel stress run saw a 78 ms outlier. Timing includes runtime scheduling and excludes initial construction and survey probes. A headless Chrome smoke test at 1280×720 showed 60 FPS, 16.7 ms/frame and about 100 draw calls. The map averaged about 0.011 ms per CPU draw submission with 32 vehicles. GPU execution time was unmeasured. DOM bounds showed no map overlap at eight sizes from 320×568 to 2560×1080. Verified menu, pause, resume, U, F, manual selection, keypad and return to menu without screenshots.
+
+The 60–70% realism target, readability at speed, repeated pack silhouettes and the feel of emergency braking need human assessment. Tests assume Auto and assists on unless specified. The planner tests one or two lines. Other entry speeds, lane choices and control setups can produce different outcomes. A slow player may meet a moving group beyond its predicted crossing. Turning off the assists or changing the tune can change reachable lines. No lane changes, director, player-facing police-free mode or new scoring were added.
+
+**Unity recommendation.** Keep the playtest on this build. These measurements alone give no reason to move engines early. Preserve the odometer, fixed-step inputs, collision envelopes and seed replays as reference cases. Profile synchronous planning spikes on target hardware before deciding whether to move generation off the render thread. In Unity validate the sight checks from the actual seat and lens, and compare the braking cases before adding independent police steering.
+
+### Reproduce and playtest
+
+```sh
+npm test
+npm run build
+TRAFFIC_SEEDS=128 node --test test/traffic.test.js test/police.test.js test/sectors.test.js
+node scripts/straight.js
+node scripts/traffic.js
+TRAFFIC_KMH=400 node scripts/traffic.js
+DETAIL=1 node scripts/sectors.js
+SURVEY=full SCENARIO=launch,exact,brake node scripts/gameplay.js
+SECTION=dense SURVEY=quick SCENARIO=exact node scripts/gameplay.js
+SCENARIO=delay100,flatOut,mediumDense,dense node scripts/gameplay.js
+POLICE=0 SCENARIO=launch,exact,delay50,delay100,offset,correct,early,late,recover,brake,flatPedal,resync node scripts/gameplay.js
+SECTION=dense POLICE=0 SCENARIO=early,late,recover node scripts/gameplay.js
+POLICE=0 GAMEPLAY_SECONDS=360 SCENARIO=launch,exact node scripts/gameplay.js
+SECTION=dense SEED=14 DETAIL=1 SCENARIO=exact node scripts/gameplay.js
+```
+
+For the matched baseline copy the current `scripts/sectors.js` and `scripts/threads.js` into a separate copy of df7a841, retaining that revision's road survey. Current checks passed 128 tests, including a separate 56-test traffic, sectors and pursuit run with 128 seeds. Production built with the Vite chunk-size warning. The launcher remains executable.
+
+1. Drive Auto without the guide. Try calling out the sector before pressing F. Watch for an unreadable jump directly from Flat Out to Dense.
+2. Compare 1, 2 and 3 in chase and cockpit. Approach a pair early, then delay a turn or lift. Check that braking gives enough time to move after the first group. Repeat with U hiding the map.
+3. Compare the traffic line with the road, especially after a bus. Pause, resume, retry and return to menu. Note any arrests during a clean braking manoeuvre and whether a different line was visible.
+
+Tune **traffic.sections.dense.brakeChance** (0.19), **traffic.sections.mediumDense.threadChance** (0.74) and **traffic.reactionSeconds** (0.95) first. Restart to compare new layouts. Map styling and sensitivity update live.
 
 Double-click play.command
