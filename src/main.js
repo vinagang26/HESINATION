@@ -11,18 +11,16 @@ import { blurWorld, MotionBlur } from './motionBlur.js';
 import { Wind } from './wind.js';
 import { easeInSpeed } from './speedCues.js';
 import { handling, menu, camera, cockpit, freeLook, wind, sound, rules, scoring, police, traffic, lights, laneCount, cluster } from './config.js';
-import { CopAI } from './police/copAI.js';
+import { startAttempt } from './game/attempt.js';
 import { copModel } from './police/copModel.js';
 import { Siren } from './police/siren.js';
 import { Cockpit } from './cockpit.js';
 import { Chase } from './chase.js';
-import { rollingDrive } from './path.js';
 import { isActionPress, keyboard } from './input.js';
 import { loadAMG } from './amg.js';
 import { setupLighting } from './lighting.js';
 import { buildHighway } from './highway.js';
-import { loadBest } from './scoring.js';
-import { Traffic } from './traffic.js';
+import { trackBest } from './scoring.js';
 import { fleet } from './vehicles.js';
 import { pathOverlay } from './pathOverlay.js';
 import { loadCluster, configureCluster, showHUD, showStats, toggleStats, resetStats, scoreKey } from './hud.js';
@@ -96,7 +94,12 @@ async function start() {
   const world = blurWorld(scene, chase.camera, seat.camera, rear.camera, opening.view);
   const moveRoad = buildHighway(world);
   const moveTraffic = fleet(world);
-  const moveCop = copModel(scene);
+  let moveCop;
+  function showPursuit(unit, time, cars) {
+    moveCop ??= copModel(scene);
+    moveCop(unit, time, cars);
+    siren.update(audio.sfx, unit.gap, time);
+  }
   // Preview the same fraction of a turn without advancing the live head motion.
   const preview = Object.create(seat);
   let lookFraction = 0;
@@ -133,7 +136,7 @@ async function start() {
   resize();
 
   let drive, run, cop, forced = null;
-  let best = loadBest();
+  const records = {};
   const clock = new GameClock();
   options = settings(offset => {
     chase.setFovOffset(offset);
@@ -157,13 +160,16 @@ async function start() {
       audio.setCrashed(false);
       clock.remainder = 0;
       drive = run = cop = null;
+      moveCop?.(null);
+      siren.stop();
+      mirror.hidden = true;
       opening.reset();
       moveTraffic([]);
       streaks.mesh.visible = false;
       vignette.style.opacity = 0;
     } else if (next === 'PLAYING') {
       if (previous === 'PAUSED') audio.setPaused(false);
-      else restart(previous === 'CINEMATIC');
+      else restart(previous === 'CINEMATIC' || previous === 'MENU');
     }
   }
 
@@ -174,17 +180,12 @@ async function start() {
   }
 
   // Keep the scene, preferences, listeners and audio graph across attempts.
-  function restart(fromIntro = false) {
+  function restart(fromMenu = false) {
     clock.resync();
     blur.reset();
     clock.remainder = 0;
-    drive = rollingDrive();
-    if (fromIntro) opening.matchPhase(drive);
-    run = new Traffic(Math.random, forced, drive, options.driving);
-    cop = new CopAI(drive, run.scoring);
-    run.scoring.addEventListener('pass', () => {
-      best = run.scoring.updateBest(best);
-    });
+    ({ drive, run, cop } = startAttempt(game, options.driving, forced, fromMenu ? opening : null));
+    trackBest(run.scoring, records, game.mode);
     run.onPaint = car => {
       // Use the existing close-pass pulse once, even before centre crossing.
       chase.kicked.add(car);
@@ -195,6 +196,7 @@ async function start() {
     seat.reset();
     chase.x = drive.x;
     chase.update(0, drive);
+    showHUD(drive, run, false, records[game.mode], cop);
     audio.setCrashed(false);
   }
   changeState(game.state);
@@ -264,19 +266,18 @@ async function start() {
     drive.step(dt, input.state, options.driving);
     const advance = drive.distance - before;
     run.step(dt, drive, advance, elapsed, inside);
-    cop.step(dt, advance, drive.x, run);
+    cop?.step(dt, advance, drive.x, run);
     const scale = options.effects.highSpeed / 100;
     const acceleration = (drive.speed - speed) / dt;
     highSpeed.update(dt, drive.speed * 3.6, camera.highSpeed, scale, acceleration);
     if (options.effects.blur) blur.update(dt, drive, camera.blur);
-    if (!run.hit && !cop.caught) look.update(dt, inside);
+    const ended = !!(run.hit || cop?.caught);
+    if (!ended) look.update(dt, inside);
     chase.update(dt, drive, run.hit ? [] : run.cars, look.angle);
     seat.update(dt, drive, acceleration, (drive.lateralSpeed - lateral) / dt);
-    if (run.hit || cop.caught) {
-      game.end(run.hit ? 'crash' : 'caught', performance.now(), rules.freezeSeconds);
-    }
+    if (ended) game.end(run.hit ? 'crash' : 'caught', performance.now(), rules.freezeSeconds);
     audio.update(dt, drive, highSpeed.overdrive);
-    return run.hit || cop.caught;
+    return ended;
   }
 
   function frame(time) {
@@ -290,23 +291,21 @@ async function start() {
       const view = opening.pose(game, chase);
       moveRoad(opening.drive.distance, options.effects.roadside);
       moveCar(opening.drive);
-      moveCop(opening.cop, game.elapsed);
-      siren.update(audio.sfx, opening.cop.gap, game.elapsed);
+      if (opening.cop.visible) showPursuit(opening.cop, game.elapsed);
       renderer.render(scene, view);
       return;
     }
     moveRoad(drive.distance, options.effects.roadside);
-    const lookingBack = inside && look.down && !game.paused && !run.hit && !cop.caught;
+    const lookingBack = inside && look.down && game.playing;
     if (wasLookingBack !== lookingBack) blur.reset();
     wasLookingBack = lookingBack;
-    mirror.hidden = !inside || lookingBack || cop.caught || hud.classList.contains('hud-hidden');
+    mirror.hidden = !inside || lookingBack || cop?.caught || hud.classList.contains('hud-hidden');
     const showRear = lookingBack || !mirror.hidden || look.angle !== 0;
     moveTraffic(run.cars, showRear ? Infinity : run.forwardCutoff);
-    moveCop(cop, run.time, showRear ? run.cars : undefined);
-    siren.update(audio.sfx, cop.gap, run.time);
+    if (cop) showPursuit(cop, run.time, showRear ? run.cars : undefined);
     moveCar(drive, inside);
     if (line.visible) line.update(run);
-    showHUD(drive, run, run.hit && game.canRestart(time), best, cop);
+    showHUD(drive, run, run.hit && game.canRestart(time), records[game.mode], cop);
     dirty = false;
     const rollScale = options.effects.roll / 100;
     if (chase.rollScale !== rollScale) chase.setRollScale(rollScale);
@@ -328,7 +327,7 @@ async function start() {
       rear.drawMirror(renderer, scene, feed);
       renderer.info.autoReset = false;
     }
-    if (!options.effects.blur || game.paused || run.hit || cop.caught) renderer.render(scene, view);
+    if (!options.effects.blur || !game.playing) renderer.render(scene, view);
     else blur.render(renderer, scene, view, drive.distance, camera.blur, options.effects.blur, inside, highSpeed.blur);
     if (!mirror.hidden) renderer.info.autoReset = true;
     if (!game.paused) showStats(time, renderer.info.render, run.cars.length, run.scoring.pointsPerMinute);
@@ -344,13 +343,15 @@ async function start() {
       if (event.source !== window.parent || event.origin !== origin) return;
       const screen = event.data?.preview;
       if (!['menu', 'crash', 'caught'].includes(screen)) return;
+      game.skip();
+      game.pause();
       game.toMenu();
       if (screen !== 'menu') {
-        game.play();
+        game.play('main');
         game.skip();
         run.scoring.score = 12840;
         run.scoring.seconds = 94;
-        best = { score: 17420, seconds: 122 };
+        records[game.mode] = { score: 17420, seconds: 122 };
         cop.caught = screen === 'caught';
         if (!cop.caught) run.hit = true;
         game.end(screen, 0, 0);

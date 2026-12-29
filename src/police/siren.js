@@ -1,8 +1,18 @@
 import { police } from '../config.js';
 
-// Connect once, after the first user gesture unlocks the game's SFX bus.
+// Share one oscillator across Main retries on the game's unlocked SFX bus.
 // Its mute, pause, volume and end-of-run fades also apply to the siren.
 export class Siren {
+  // Disconnect before the suspended driving bus can resume in a different mode.
+  stop() {
+    if (!this.tone) return;
+    this.tone.stop();
+    this.tone.disconnect();
+    this.level.disconnect();
+    this.tone = this.level = null;
+    this.hz = this.volume = undefined;
+  }
+
   update(bus, gap, seconds) {
     if (!bus) return;
     const ctx = bus.context;

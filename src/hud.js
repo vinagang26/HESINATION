@@ -157,7 +157,13 @@ function showPolice(cop, run) {
 }
 
 export function showHUD(drive, run, canRestart, best, cop) {
-  showPolice(cop, run);
+  const hidePolice = !cop;
+  if (stars.hidden !== hidePolice) {
+    stars.hidden = byId('cop-gap').hidden = hidePolice;
+    pulse.hidden = caught.hidden = true;
+    lastStars = undefined;
+  }
+  if (cop) showPolice(cop, run);
   const mode = run.clock.forced ?? 'auto';
   if (mode !== selected) {
     for (const hint of modes) hint.classList.toggle('selected', hint.dataset.mode === mode);
@@ -165,7 +171,7 @@ export function showHUD(drive, run, canRestart, best, cop) {
   }
   if (!debug.hidden) write(section, sectorLabel(run.section) + (mode === 'auto' ? '' : ' · manual'));
   if (map) {
-    map.hidden = !!run.hit || cop.caught;
+    map.hidden = !!(run.hit || cop?.caught);
     if (!map.hidden && !byId('hud').classList.contains('hud-hidden')) drawTraffic(run);
   }
   if (!pattern.hidden) write(pattern, run.pattern ?? '');
@@ -185,6 +191,7 @@ export function showHUD(drive, run, canRestart, best, cop) {
   const record = best ? 'BEST ' + points.format(best.score) + ' · '
     + Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0') : 'BEST —';
   write(byId('live-best'), record);
+  if (cop?.caught) write(byId('caught-best'), record);
   crash.hidden = !canRestart;
   if (canRestart) {
     write(byId('result'), 'Score ' + points.format(total) + ' · Time ' + duration(seconds));

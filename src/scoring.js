@@ -1,7 +1,7 @@
 import { handling, scoring as tune } from './config.js';
 
 const clamp = value => Math.max(0, Math.min(1, value));
-const bestKey = 'hesination.best';
+const bestKeys = { main: 'hesination.best', endless: 'hesination.best.endless' };
 
 export function localSpeed(cars, lane) {
   const speeds = [];
@@ -104,11 +104,11 @@ export class Scoring extends EventTarget {
     this.eligible = false;
   }
 
-  updateBest(best, storage) {
+  updateBest(best, storage, mode = 'main') {
     if (!this.eligible || (best && best.score >= this.score)) return best;
     const record = { score: this.score, seconds: this.seconds, pointsPerMinute: this.pointsPerMinute };
     try {
-      (storage ?? localStorage).setItem(bestKey, JSON.stringify(record));
+      (storage ?? localStorage).setItem(bestKeys[mode], JSON.stringify(record));
     } catch {
       // Keep the record for this session even if storage is blocked.
     }
@@ -116,9 +116,18 @@ export class Scoring extends EventTarget {
   }
 }
 
-export function loadBest(storage) {
+// Each attempt owns its pass listener. Keep a higher session best if a write failed.
+export function trackBest(scoring, records, mode, storage) {
+  const saved = loadBest(storage, mode);
+  if (!records[mode] || saved?.score > records[mode].score) records[mode] = saved;
+  scoring.addEventListener('pass', () => {
+    records[mode] = scoring.updateBest(records[mode], storage, mode);
+  });
+}
+
+export function loadBest(storage, mode = 'main') {
   try {
-    const best = JSON.parse((storage ?? localStorage).getItem(bestKey));
+    const best = JSON.parse((storage ?? localStorage).getItem(bestKeys[mode]));
     if (best && [best.score, best.seconds].every(n => Number.isFinite(n) && n >= 0)) return best;
   } catch {
     // No usable local record.

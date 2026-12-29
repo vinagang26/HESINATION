@@ -10,6 +10,26 @@ Run `node --test` to check the game. Run `npm run build` to generate `dist/`.
 Use `npm run preview` to check that build locally. Drag the entire `dist/`
 folder onto Netlify Drop to deploy. Rebuild before each upload.
 
+## Game modes
+
+Choose **PLAY** on the animated highway to open the mode menu. Both modes
+start at **200 km/h** with the same civilian traffic, Auto sectors, minimap,
+handling, transmission, cameras, driving sounds and scoring rules.
+
+- **MAIN** opens with the police fly-by. Press Enter or Space to skip it.
+  A crash or capture (**NHẬP KHO**) ends the attempt.
+- **ENDLESS** goes straight to driving. There is no police pursuit, siren,
+  wanted level or capture. A crash ends the attempt.
+- **BACK** or **Esc** returns to the title screen. **SETTINGS** applies to both modes.
+
+**R** retries the same mode without the opening. To switch, choose **Back**
+while paused or **Menu** after a crash, then choose **PLAY** again.
+
+Each mode shows its own best score and time during play and on the results
+screen. Main keeps existing records in `hesination.best`. Endless uses
+`hesination.best.endless`. Both are local to the same browser profile and
+site address. If storage is blocked, records last for the current page session.
+
 ## Controls
 
 Number shortcuts also work on the numeric keypad.
@@ -21,9 +41,10 @@ Number shortcuts also work on the numeric keypad.
 | Q / E | Shift down / up in Manual. |
 | M | Mute or restore sound. |
 | C | Switch between chase and cockpit views. |
-| R | Retry immediately after capture or after the crash delay. |
-| Esc | Pause, return from Settings to the pause menu, or resume. |
-| ↑ / ↓ and Enter | Select and activate a pause menu item. Continue resumes the run. Back starts a fresh run. |
+| Mouse or ↑ / ↓ then Enter or Space | Select an item on the title screen or mode menu. Enter or Space also skips the Main opening. |
+| R | Retry the selected mode immediately after capture or after the crash delay. |
+| Esc | Back out of mode selection or Settings. While driving, pause or resume. |
+| ↑ / ↓ and Enter | Choose Continue, Back to the title screen, or Settings while paused. |
 | U | Hide or show the HUD. |
 | F | Toggle performance stats and the shortcut guide. |
 | L / P | Toggle planned routes / current traffic pattern. |
@@ -79,11 +100,11 @@ defaults to 60%. Set it to 0% to skip the blur pass entirely.
 While the **F** guide is visible, **7** toggles the high-speed effect without
 changing saved settings.
 
-Press **M** to mute or unmute all sound. Audio starts with the first driving
-key or click. **SFX volume** adjusts the gearbox, limiter pops and police siren.
+Press **M** to mute or unmute all sound. Audio starts when you select a mode.
+**SFX volume** adjusts the gearbox, limiter pops and Main's police siren.
 Passing with less than 0.3 m of side clearance gives the camera a small kick.
 
-Every run starts with one police star and a 70 m lead. The **COP** readout
+Every **Main** run starts with one police star and a 70 m lead. The **COP** readout
 shows the bumper gap and whether it is closing or opening. Stars rise with
 score and last until retry. A scored pass within 0.8 m slows the cop by
 40–60 km/h for 1.5 seconds. Another tight pass refreshes that time.
@@ -92,18 +113,11 @@ be visible, overlap the player's width and have a clear path between bumpers.
 Breaking any condition resets the hold. At five stars the cop reaches 380 km/h.
 
 Close by at least 15 km/h and pass within one metre to score when your
-rear bumper clears the other vehicle. Each pass earns 100 points plus up
-to 150 for clearance (one metre to zero) and 150 for speed (100 to 325 km/h).
-Both bonuses scale linearly. A shallow side scrape earns 50 points for
-trading paint and costs 10 km/h. Pull more than a metre clear before
-trading paint with that car again. Completing a qualifying pass still
-earns its own award.
-
-Manual adds 10% and Assists Off adds 20%. Each award uses the lowest
-combined percentage driven so far in the run, rounded to whole points.
-A streak counts near misses. It ends after 4.8 seconds without one or
-after more than a second below local traffic speed plus 10 km/h.
-Breaking a streak or braking leaves your points intact.
+rear bumper clears the other vehicle. In both modes, clearance earns 10–100 points,
+with tighter passes worth more. Speed adds up to 50 points from 150 to
+325 km/h. Manual adds 10% and Assists Off adds 20% at the time of the pass.
+A scrape breaks the streak and earns no points. Driving below nearby
+traffic speed for a second also breaks the streak. You keep earned points.
 
 The crash summary shows score, time, points per minute and the local
 best with its time. Starting in a forced section or adjusting the score
@@ -112,8 +126,7 @@ On the development server, Lab and tuning take priority over score shortcuts.
 
 For per-run notifications, listen on `run.scoring` using `addEventListener`.
 The `pass` event carries `{ points, clearance, speed }` in `event.detail`,
-with metres and player km/h. The `paint` event carries `{ points }`.
-The `streakStarted` and `streakBroken` events have no payload.
+with metres and player km/h. The `streakStarted` and `streakBroken` events have no payload.
 
 A crash freezes the view. After 0.6 seconds, click **R Restart** or press **R**
 to start a fresh run. Click **Menu** to return to the main menu.
@@ -217,7 +230,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 ## Traffic checks and benchmarks
 
 See [the iteration report](GAMEPLAY-01-02.md) for measurements and caveats.
-These diagnostics run under Node only. The live game always keeps pursuit.
+These diagnostics run under Node only. The `POLICE` flag controls the replay
+script independently of the mode selected in the browser.
 
 ```sh
 npm test
@@ -253,6 +267,7 @@ at three stars. `POLICE=0` isolates the road. Set `TRAFFIC_SEEDS`,
 - `main.js` starts the game and coordinates frames. `clock.js` schedules simulation steps. `input.js` tracks driving keys.
 - `config.js` defines tuning defaults. `settings.js` connects preferences to controls and storage.
 - `drive.js` simulates handling and gears. `scoring.js` tracks awards and streaks. `sound.js` synthesizes driving audio.
+- `game/` owns mode selection, state transitions, the opening and shared attempt setup.
 - `police/` tracks the gap and stars, steers the non-colliding cop model and synthesizes its siren. Tune the chase in `config.js` under `police`.
 - `traffic.js` runs traffic and collisions. `sections.js` schedules distance-based sectors. `vehicles.js` renders the fleet.
 - `path.js` plans forks. `scatter.js` places traffic and checks visibility. `pathOverlay.js` draws routes.
@@ -264,6 +279,7 @@ at three stars. `POLICE=0` isolates the road. Set `TRAFFIC_SEEDS`,
 
 ### src/ui/
 
+- `menu.js` handles the title and mode menus and the opening skip.
 - `trafficMap.js` samples local congestion and draws the circular road preview.
 - `pauseMenu.js` handles pause state and navigation. `pauseMenu.css` styles the menu.
 

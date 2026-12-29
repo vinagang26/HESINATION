@@ -65,7 +65,10 @@ export const handling = {
 export const menu = {
   menuSpeedKmh: 160,
   logoImage: '', // Optional public URL. Leave empty for the Inter wordmark.
-  strings: { title: 'HESINATION', play: 'PLAY', settings: 'SETTINGS' },
+  strings: {
+    title: 'HESINATION', play: 'PLAY', settings: 'SETTINGS',
+    main: 'MAIN', endless: 'ENDLESS', back: 'BACK',
+  },
   camera: {
     distance: 7.2, height: 1.42, aimHeight: 0.48, fov: 39,
     drift: 0.85, driftSeconds: 16,

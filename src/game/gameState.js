@@ -1,5 +1,6 @@
 export class GameState {
   state = 'MENU';
+  mode = null;
   elapsed = 0;
   restartAt = Infinity;
 
@@ -7,6 +8,7 @@ export class GameState {
     this.onChange = onChange;
   }
 
+  get pursuit() { return this.mode === 'main'; }
   get opening() { return this.state === 'MENU' || this.state === 'CINEMATIC'; }
   get paused() { return this.state === 'PAUSED'; }
   get playing() { return this.state === 'PLAYING'; }
@@ -18,10 +20,11 @@ export class GameState {
     return true;
   }
 
-  play() {
-    if (this.state !== 'MENU') return false;
+  play(mode = 'main') {
+    if (this.state !== 'MENU' || (mode !== 'main' && mode !== 'endless')) return false;
+    this.mode = mode;
     this.elapsed = 0;
-    return this.#enter('CINEMATIC');
+    return this.#enter(this.pursuit ? 'CINEMATIC' : 'PLAYING');
   }
 
   // Returning true stops the fixed-step clock at the handoff to a new run.
@@ -47,11 +50,13 @@ export class GameState {
     if (!this.paused && this.state !== 'END') return false;
     this.restartAt = Infinity;
     this.elapsed = 0;
+    this.mode = null;
     return this.#enter('MENU');
   }
 
   end(reason, now, freezeSeconds) {
-    if (!this.playing || (reason !== 'crash' && reason !== 'caught')) return false;
+    const valid = reason === 'crash' || (reason === 'caught' && this.pursuit);
+    if (!this.playing || !valid) return false;
     this.restartAt = now + (reason === 'crash' ? freezeSeconds * 1000 : 0);
     return this.#enter('END');
   }

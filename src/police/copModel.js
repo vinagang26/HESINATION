@@ -50,6 +50,10 @@ export function copModel(scene) {
   const materials = [paint, white, glass, black, red, blue, headlight];
   for (const material of materials) material.alphaHash = true;
   return (cop, seconds, cars = []) => {
+    if (!cop) {
+      car.visible = false;
+      return;
+    }
     let opacity = 1;
     if (freeLook.overlapFade > 0) {
       for (const npc of cars) {

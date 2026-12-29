@@ -36,6 +36,7 @@ export function pauseMenu(settings, game, returnToMenu) {
     if (document.hidden) game.pause();
   });
   window.addEventListener('keydown', event => {
+    if (game.opening && panel.hidden) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       if (event.repeat) return;
