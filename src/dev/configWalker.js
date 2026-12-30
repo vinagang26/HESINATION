@@ -38,7 +38,7 @@ export function* walkConfig(object, parents = []) {
         field.range = value === 0 ? [-1, 1] : [Math.min(0, 3 * value), Math.max(0, 3 * value)];
         if (path.startsWith('police.driver.')) {
           field.range = ({ perceptionHz: [3, 30], reactionSeconds: [0, 0.5], memorySeconds: [0.6, 3],
-            commitmentSeconds: [0, 1.5] })[key] ?? [0, 1];
+            commitmentSeconds: [0, 1.5], interceptSeconds: [0, 0.1] })[key] ?? [0, 1];
         }
         if (/^police\.levels\.\d+\.topSpeedKmh$/.test(path)) field.range = [250, 420];
         if (path.startsWith('police.patrol.')) field.range = key === 'breakaway' ? [0.6, 1] : [value / 3, value * 2];

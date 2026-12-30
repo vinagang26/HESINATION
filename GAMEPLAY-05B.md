@@ -91,7 +91,11 @@ Every row seeks to the frame where the observation or classification became avai
 
 Steering events are spaced by at least 80 ms. A material route event needs a 1.2 m target change and a 200 ms gap, with commitment rows covering coincident changes. Brake onsets are spaced by 250 ms. Civilian route events mark entry into opening, blocked or late-transfer planning. The raw tick stream stays available between rows.
 
-## Benchmark and sweep
+## Current shared driver
+
+The [Main timing pass](GAMEPLAY-05.md#main-feint-timing--local-playtest) changes the shared driver. With assists on, Standard now captures at #406 (3.383 s), Direct at #182 (1.517 s) and the difference is 1.867 s. Hold breaks at #172. Filtered opposition is 47 ticks (#118–164), 0.392 s and 1.007 m. The officer loses 9.30 km/h and does not brake. Assists off still captures at #487. The strict sweep gives 10/125, pairs 54/36 and 54/44. Of 15 provisional successes, five have equal capture time against Direct. Recognition remains provisional.
+
+## Before the Main timing pass · benchmark and sweep
 
 Auto, assists on, straight road, 325 vs 335 km/h, 335 km/h officer cap, 5 m bumper gap, both X = 0, full throttle, officer seed 3, traffic seed 42 with traffic disabled. The known duel waits 54 ticks, holds right for 36 and left for 162, then centres. The direct control omits right on ticks 55–90 and keeps left starting at tick 91.
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { traffic } from '../src/config.js';
+import { traffic, police } from '../src/config.js';
 import { createScenarioSession, DT, SCENARIOS } from '../src/lab/pursuit/scenarios.js';
 import { FeintRecognizer } from '../src/lab/pursuit/feint.js';
 import { ReplayBuffer, captureFrame } from '../src/lab/pursuit/replay.js';
@@ -28,7 +28,7 @@ test('exact comparison restores driver assists, manual preference, inside recycl
     setup.assists = !assists;
     const { verification, rows } = compareRecording(log, 'officer', 'normal');
     assert.equal(verification.status, 'VERIFIED');
-    assert.equal(verification.tick, assists ? 403 : 487);
+    assert.equal(verification.tick, assists ? 406 : 487);
     assert.equal(rows[0].tick, rows[1].tick);
     assert.equal(log.experiment.driving.assists, assists);
     assert.equal(log.termination, 'caught');
@@ -121,9 +121,9 @@ test('a pending observation diverges before it changes controls, without alterin
 });
 
 test('the timeline, provisional indicator and comparison agree about virtual interruptions', () => {
-  const { log, recognizer } = record('feint-benchmark', 403, { captureEnabled: false });
+  const { log, recognizer } = record('feint-benchmark', 406, { captureEnabled: false });
   const loss = log.events.find(e => e.kind === 'interruption');
-  assert.equal(loss.tick, 174);
+  assert.equal(loss.tick, 172);
   assert.match(loss.label, /Virtual/);
   const event = recognizer.events[0];
   assert.equal(event.metrics.holdInterrupted, true);
@@ -199,10 +199,10 @@ test('the benchmark separates steering, commitment, filtered physical opposition
   assert.equal(frames.find(f => f.measurements.inputReversal).tick, 91);
   assert.equal(byKind('commitment'), 106);
   assert.equal(byKind('reversal'), 118);
-  assert.equal(byKind('interruption'), 174);
+  assert.equal(byKind('interruption'), 172);
   assert.equal(byKind('correction'), 176);
   assert.equal(byKind('movement'), 180);
-  assert.equal(byKind('capture'), 403);
+  assert.equal(byKind('capture'), 406);
   assert.equal(session.rawEvents[0].tick, 106);
   assert.equal(frames[106].measurements.elapsed, 0);
   const deadline = frames[106].officer.until;
@@ -215,11 +215,11 @@ test('the benchmark separates steering, commitment, filtered physical opposition
   const raw = frames.filter(f => f.player.lateralSpeed < 0 && f.cop.lateralSpeed > 0);
   const filtered = raw.filter(f => f.player.lateralSpeed < -0.2 && f.cop.lateralSpeed > 0.2);
   assert.equal(raw.length, 61);
-  assert.equal(filtered.length, 54);
+  assert.equal(filtered.length, 47);
   assert.equal(m.opposingTicks, filtered.length);
   assert.deepEqual(frames.filter(f => f.measurements.opposing), filtered);
-  assert.equal(m.wrongWayDuration, 0.45);
-  assert.ok(Math.abs(log.current.measurements.opposingMetres - (frames[171].cop.x - frames[117].cop.x)) < 1e-12);
+  assert.equal(m.wrongWayDuration, 0.392);
+  assert.ok(Math.abs(log.current.measurements.opposingMetres - (frames[164].cop.x - frames[117].cop.x)) < 1e-12);
 });
 
 test('a dead band and established trajectory suppress noise, steering alone cannot start opposition', () => {
@@ -262,7 +262,7 @@ test('player comparison alters only the first steering interval and preserves pe
   const { log } = record();
   const result = compareRecording(log, 'player');
   assert.equal(result.rows[1].tick, 182);
-  assert.equal(result.rows[0].tick, 403);
+  assert.equal(result.rows[0].tick, 406);
   assert.match(result.changes[0], /55–90/);
   const masks = log.frames.slice(1).map(f => f.mask);
   masks[67] = 10;
@@ -317,7 +317,24 @@ test('resizing the replay preserves the selected tick when available and clamps 
 test('timing sweep counts strict outcomes separately from provisional classifications', () => {
   const sweep = runBenchmarkSweep();
   assert.equal(sweep.total, 125);
-  assert.equal(sweep.metAllThree, 5);
-  assert.deepEqual(sweep.pairs, ['54/36']);
-  assert.deepEqual(sweep.rows.filter(r => r.metAllThree).map(r => r.left), [120, 140, 162, 185, 210]);
+  assert.equal(sweep.metAllThree, 10);
+  assert.deepEqual(sweep.pairs, ['54/36', '54/44']);
+  for (const right of [36, 44]) {
+    assert.deepEqual(sweep.rows.filter(r => r.metAllThree && r.right === right).map(r => r.left),
+      [120, 140, 162, 185, 210]);
+  }
+});
+
+test('disabling interception follow-through retains the original open-road benchmark', () => {
+  const saved = police.driver.interceptSeconds;
+  try {
+    police.driver.interceptSeconds = 0;
+    const { log } = record();
+    assert.equal(log.endTick, 403);
+    assert.equal(log.events.find(e => e.kind === 'interruption').tick, 174);
+    assert.equal(log.current.measurements.opposingTicks, 54);
+    assert.deepEqual(runBenchmarkSweep().pairs, ['54/36']);
+  } finally {
+    police.driver.interceptSeconds = saved;
+  }
 });

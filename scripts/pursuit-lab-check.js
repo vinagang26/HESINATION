@@ -46,7 +46,7 @@ export function checkLab({ check, draw, press, visual }) {
   check(lab.livePaused && game.playing, 'focus loss');
   press('KeyR');
   for (let i = 0; i < 120 && !log.current.cop.caught; i++) draw();
-  const expected = options.driving.assists ? 403 : 487;
+  const expected = options.driving.assists ? 406 : 487;
   check(log.current.tick === expected && log.current.cop.caught, 'scripted benchmark');
   click('#pl-verify');
   const output = () => $('#pl-compare-out').textContent;

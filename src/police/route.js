@@ -110,9 +110,10 @@ export function route(car, view, skill, decision) {
     prior = gate;
   }
   let choice = paths.reduce((a, b) => a.cost < b.cost ? a : b);
-  let line = aim;
+  let line = aim, opening;
   while (choice.opening) {
-    const { lo, hi } = choice.opening;
+    opening = choice.opening;
+    const { lo, hi } = opening;
     const pad = Math.min(0.32, (hi - lo) / 2);
     // Reach constrains the path, not the steering target. Clipping the
     // target to this instant's reach makes the officer lift off the wheel
@@ -121,5 +122,5 @@ export function route(car, view, skill, decision) {
     if (player && !choice.parent.opening) line = space(line + bias, choice.opening);
     choice = choice.parent;
   }
-  return { target: line, cap, reason };
+  return { target: line, cap, reason, opening };
 }

@@ -12,6 +12,7 @@ export class Officer {
   pushing = false;
   recovering = false;
   emergency = false;
+  interception = null;
 
   constructor(x, seed) {
     this.target = x;
@@ -21,6 +22,11 @@ export class Officer {
   random() {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
     return this.seed / 2 ** 32;
+  }
+
+  steeringLine(time) {
+    const turn = this.interception;
+    return turn && time + 1e-8 < turn.release ? turn.line : this.target;
   }
 
   decide(time, car, view, skill, stats) {
@@ -37,9 +43,17 @@ export class Officer {
     }
     const change = Math.abs(candidate.target - this.target);
     this.cap = candidate.cap;
-    const urgent = Number.isFinite(this.cap) || Math.abs(z) < bumperSpan() + 0.75;
+    // A reachable adjacent route can be urgent even without a speed cap.
+    const { opening } = candidate;
+    const outside = x => opening && (x < opening.lo || x > opening.hi);
+    const urgent = Number.isFinite(this.cap) || Math.abs(z) < bumperSpan() + 0.75 ||
+      Boolean(outside(this.target) || outside(this.steeringLine(time)));
     this.pushing = candidate.reason === 'late transfer' && Math.abs(candidate.target - car.x) > 2;
-    const reversal = (candidate.target - car.x) * (this.target - car.x) < 0;
+    // Passing the held line by a few centimetres doesn't turn a retreating
+    // prediction into a fresh interception in the other direction.
+    const heading = this.interception?.release && this.reason === 'committed'
+      ? this.interception.side : this.target - car.x;
+    const reversal = (candidate.target - car.x) * heading < 0;
     if (this.diagnostics) {
       this.trace = {
         time,
@@ -54,6 +68,8 @@ export class Officer {
           length: v.length, speed: v.speed, age: v.age })),
       };
     }
+    const fresh = p && time - p.time <= skill.reactionSeconds + 1 / 120 + 1e-8;
+    if (!committed || !fresh || urgent || this.recovering || z <= 0) this.interception = null;
     if (committed && !urgent && reversal && change < 1 + 5 * (1 - skill.reconsider)) {
       this.reason = 'committed';
     } else {
@@ -63,6 +79,13 @@ export class Officer {
         if (correcting) stats.corrections++;
         stats.turns++;
         this.until = time + skill.commitmentSeconds * (0.65 + (p?.confidence ?? 0));
+        // Require a fresh, close prediction and actual movement into it.
+        // A turn taken solely for traffic cannot arm a delayed correction.
+        const dir = Math.sign(candidate.target - car.x);
+        const pursuing = skill.interceptSeconds > 0 && predicts && fresh && !urgent &&
+          !this.recovering && z > 0 && z < 24 && dir * car.lateralSpeed > 1.2 &&
+          dir * p.lateral > 0.8 && dir * (p.aim - car.x) > 1.4;
+        this.interception = pursuing ? { side: dir, release: 0 } : null;
         // A misread is a biased estimate of the usable opening. Its cost
         // depends on clearance and momentum, never on a timer or a pass.
         this.bias = this.random() < skill.errorChance ?
@@ -70,6 +93,18 @@ export class Officer {
         if (this.bias) stats.misreads++;
         this.lastTurn = { time, from: this.target, to: candidate.target, correcting,
           reason: candidate.reason, confidence: p?.confidence ?? 0 };
+      } else if (this.interception && !this.interception.release) {
+        // Steering can unwind while the new target is still on the same
+        // side. Keep the last safe line once, never a fixed wheel input.
+        const dir = this.interception.side;
+        if (dir * car.lateralSpeed <= 0 || reversal) {
+          this.interception = null;
+        } else if (dir * car.lateralSpeed > 1.2 && dir * (this.target - car.x) > 0 &&
+            dir * (this.target - candidate.target) > 0.3 && dir * (this.target - p.aim) > 0.3 &&
+            steer(car, this.target, skill.precision) !== steer(car, candidate.target, skill.precision)) {
+          this.interception.line = this.target;
+          this.interception.release = Math.min(this.until, time + skill.interceptSeconds);
+        }
       }
       this.target = candidate.target;
       this.reason = candidate.reason;
@@ -106,13 +141,15 @@ export class Officer {
       this.cap = 23;
       this.reason = 'suspended';
       this.until = 0;
+      this.interception = null;
       this.repositioning = this.pushing = false;
       this.bias = 0;
       if (this.diagnostics) this.trace = null;
     } else if (snapshot) {
       this.decide(time, car, project(snapshot.tracks, time, car.limit, skill), skill, stats);
     }
-    let direction = steer(car, this.target, skill.precision);
+    const line = this.steeringLine(time);
+    let direction = steer(car, line, skill.precision);
     const slip = Math.abs(car.slip);
     if (!this.recovering && slip > 0.52 - skill.recovery * 0.36) {
       this.recovering = true;
@@ -130,7 +167,14 @@ export class Officer {
     }
     const hazard = reflex(car, near, direction);
     if (hazard.emergency && !this.emergency) stats.emergencies++;
-    if (hazard.emergency) this.until = 0;
+    if (hazard.emergency || hazard.direction !== direction) {
+      if (hazard.emergency && line !== this.target && hazard.direction === direction && !this.recovering) {
+        hazard.direction = 0;
+      }
+      this.until = 0;
+      this.interception = null;
+    }
+    if (this.recovering) this.interception = null;
     this.emergency = hazard.emergency;
     const brake = hazard.emergency || car.speed > this.cap + 0.55;
     const gas = !brake && !this.recovering && car.speed < this.cap;

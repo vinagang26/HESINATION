@@ -125,6 +125,7 @@ export function captureFrame(session, feintEvents = [], activeFeint = null, extr
       seed: o.seed,
       nextSample: o.senses.next,
       target: o.target,
+      interception: o.interception ? { ...o.interception } : null,
       until: o.until,
       cap: o.cap,
       reason: o.reason,

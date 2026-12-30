@@ -530,6 +530,7 @@ export const police = {
   driver: {
     perceptionHz: 12, reactionSeconds: 0.125, memorySeconds: 1.15,
     prediction: 0.68, commitmentSeconds: 0.44, reconsider: 0.55,
+    interceptSeconds: 0.05, // Keep an executed interception line briefly as the forecast recedes.
     precision: 0.86, risk: 0.64, recovery: 0.75, errorChance: 0.09, stability: 0.72,
   },
   // Only the starting level supplies the initial gap. Promotions preserve the lead.
