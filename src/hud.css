@@ -142,10 +142,20 @@ body:has(#caught:not([hidden])) canvas { opacity: 0.38; }
   display: grid;
   place-content: center;
   text-align: center;
-  gap: 1em;
+  gap: 0.3em;
+  padding: 0 var(--edge);
 }
 #caught strong { font-size: clamp(42px, 7vw, 104px); }
-#caught-score { font-weight: 750; }
+#result, #caught-score { font-weight: 750; }
+#breakdown, #caught-breakdown { text-wrap: balance; }
+#caught strong, #caught .label { margin-block: 0.15em; }
+
+/* Give results the full viewport when the driving cluster would crowd them. */
+@media (max-width: 760px), (max-height: 540px) {
+  #hud:has(#crash:not([hidden])) > :not(#crash, #pause) { visibility: hidden; }
+  #crash { position: fixed; inset: 0 var(--edge); display: grid; align-content: center; }
+  #breakdown, #caught-breakdown { letter-spacing: 0.06em; }
+}
 
 /* The HUD grid anchors the instruments to the viewport, independent of the car. */
 #cluster {

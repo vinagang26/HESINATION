@@ -40,6 +40,7 @@ export function install(frame, getGame) {
   if (resume?.state.open) lab = createLab(variants, getGame, resume);
   Traffic.startCourse = (run, player, random) => {
     if (!lab?.state.open) return random;
+    run.scoring.eligible = false;
     if (lab.state.course) return courseStart(run, player, lab.reference, lab.state.kmh);
     const { state } = lab;
     if (!state.repeatSeed || state.seed === null) state.seed = crypto.getRandomValues(new Uint32Array(1))[0];

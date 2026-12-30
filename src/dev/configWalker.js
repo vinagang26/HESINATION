@@ -42,6 +42,8 @@ export function* walkConfig(object, parents = []) {
         }
         if (/^police\.levels\.\d+\.topSpeedKmh$/.test(path)) field.range = [250, 420];
         if (path.startsWith('police.patrol.')) field.range = key === 'breakaway' ? [0.6, 1] : [value / 3, value * 2];
+        if (path === 'scoring.distancePointsPerMetre') field.range = [0, 3];
+        if (path === 'scoring.distanceThresholdKmh') field.range = [0, 325];
         if (path === 'scoring.streakBonusPerPass') field.range = [0, 100];
         // These feed loop increments and the wind buffer allocation.
         if (['traffic.siteStep', 'traffic.models.pillarSpacing', 'traffic.models.ribSpacing'].includes(path)) {

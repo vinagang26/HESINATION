@@ -44,6 +44,18 @@ test('exact comparison restores driver assists, manual preference, inside recycl
   }
 });
 
+test('reproduction catches fractional distance drift even with an identical integer score', () => {
+  const { log, session } = record('feint-benchmark', 30);
+  assert.equal(session.run.scoring.eligible, false);
+  assert.ok(log.current.road.distancePoints > 0);
+  assert.equal(verifyRecording(log).status, 'VERIFIED');
+  log.frames[12].road.distanceCarry += 1e-12;
+  const result = verifyRecording(log);
+  assert.equal(result.status, 'DIVERGED');
+  assert.equal(result.field, 'road.distanceCarry');
+  assert.equal(result.tick, 12);
+});
+
 test('frozen config cannot be retroactively edited and runtime drift blocks intervention', () => {
   const config = { seed: 29, prediction: 0.34, drift: 0.6 };
   const { session, log } = record('dense', 120, config);

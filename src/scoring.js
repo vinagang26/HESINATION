@@ -1,7 +1,19 @@
 import { handling, scoring as tune } from './config.js';
 
 const clamp = value => Math.max(0, Math.min(1, value));
-const bestKeys = { main: 'hesination.best', endless: 'hesination.best.endless' };
+const bestKeys = { main: 'hesination.best.v2', endless: 'hesination.best.endless.v2' };
+const defaults = { ...tune };
+const passSettings = ['nearGap', 'minPassKmh', 'closenessMin', 'closenessMax', 'speedStartKmh',
+  'speedMax', 'manualPercent', 'assistsOffPercent', 'streakBonusPerPass'];
+
+// Linear speed within a step. Split the actual forward metres in proportion
+// to the area under the speed curve, assuming a constant forward share.
+function eligibleFraction(start, end, limit) {
+  const high = Math.max(start, end), low = Math.min(start, end);
+  if (high <= limit) return 0;
+  if (low >= limit) return 1;
+  return (high - limit) / (high - low) * ((high + limit) / (high + low));
+}
 
 export function localSpeed(cars, lane) {
   const speeds = [];
@@ -28,7 +40,11 @@ export function passPoints(gap, speed, setup, streak) {
 
 // One instance per attempt. Distances are metres, speeds are km/h and times are seconds.
 export class Scoring extends EventTarget {
-  score = 0;
+  distancePoints = 0;
+  distanceCarry = 0;
+  passPoints = 0;
+  debugPoints = 0;
+  earnedAt = 0;
   streak = 0;
   seconds = 0;
   popups = [];
@@ -40,12 +56,36 @@ export class Scoring extends EventTarget {
     this.slow = 0;
   }
 
+  get score() {
+    return this.distancePoints + this.passPoints + this.debugPoints;
+  }
+
+  // Existing development fixtures can seed a total without inventing passes.
+  set score(value) {
+    this.debugPoints = Math.max(0, Math.round(value)) - this.distancePoints - this.passPoints;
+    this.eligible = false;
+  }
+
   get pointsPerMinute() {
     return this.seconds ? Math.round(this.score * 60 / this.seconds) : 0;
   }
 
-  step(dt, speed, cars, lane) {
+  step(dt, speed, cars, lane, metres = 0, startKmh = speed, endKmh = speed) {
+    if (dt <= 0) return;
     this.seconds += dt;
+    const { distanceThresholdKmh, distancePointsPerMetre } = tune;
+    if (distanceThresholdKmh !== defaults.distanceThresholdKmh ||
+        distancePointsPerMetre !== defaults.distancePointsPerMetre) this.eligible = false;
+    const fraction = eligibleFraction(startKmh, endKmh, distanceThresholdKmh);
+    if (metres > 0 && Number.isFinite(metres) && distancePointsPerMetre > 0 && fraction > 0) {
+      const credit = this.distanceCarry + metres * fraction * distancePointsPerMetre;
+      const whole = Math.floor(credit + 1e-9);
+      // Retain even a tiny negative rounding residual so crossings never mint credit.
+      this.distanceCarry = credit - whole;
+      this.distancePoints += whole;
+      if (whole) this.earnedAt = this.seconds;
+    }
+
     while (this.popups[0]?.until <= this.seconds) this.popups.shift();
     if (!this.streak) return;
     const nearby = localSpeed(cars, lane);
@@ -92,21 +132,28 @@ export class Scoring extends EventTarget {
   pass(clearance, speed) {
     if (!Number.isFinite(clearance) || clearance < 0 || clearance > tune.nearGap + 1e-9) return;
     if (++this.streak === 1) this.dispatchEvent(new Event('streakStarted'));
+    if (passSettings.some(key => tune[key] !== defaults[key])) this.eligible = false;
     const points = passPoints(clearance, speed, this.setup, this.streak);
-    this.score += points;
+    this.passPoints += points;
+    this.earnedAt = this.seconds;
     this.popups.push({ type: 'pass', points, until: this.seconds + tune.popupSeconds });
     if (this.popups.length > tune.popupLimit) this.popups.shift();
     this.dispatchEvent(new CustomEvent('pass', { detail: { points, clearance, speed } }));
   }
 
   adjust(direction) {
-    this.score = Math.max(0, this.score + direction * tune.debugStep);
-    this.eligible = false;
+    this.score += direction * tune.debugStep;
+  }
+
+  liveBest(best) {
+    if (!this.eligible || !this.score || (best && best.score >= this.score)) return best;
+    const seconds = this.earnedAt;
+    return { score: this.score, seconds, pointsPerMinute: seconds ? Math.round(this.score * 60 / seconds) : 0 };
   }
 
   updateBest(best, storage, mode = 'main') {
-    if (!this.eligible || (best && best.score >= this.score)) return best;
-    const record = { score: this.score, seconds: this.seconds, pointsPerMinute: this.pointsPerMinute };
+    const record = this.liveBest(best);
+    if (record === best) return best;
     try {
       (storage ?? localStorage).setItem(bestKeys[mode], JSON.stringify(record));
     } catch {
@@ -116,19 +163,24 @@ export class Scoring extends EventTarget {
   }
 }
 
-// Each attempt owns its pass listener. Keep a higher session best if a write failed.
+// Preview on render, commit only on transitions. Capture the mode before
+// GameState.toMenu clears it. A blocked write still updates the session best.
 export function trackBest(scoring, records, mode, storage) {
   const saved = loadBest(storage, mode);
   if (!records[mode] || saved?.score > records[mode].score) records[mode] = saved;
-  scoring.addEventListener('pass', () => {
-    records[mode] = scoring.updateBest(records[mode], storage, mode);
-  });
+  return {
+    get current() { return scoring.liveBest(records[mode]); },
+    flush() {
+      records[mode] = scoring.updateBest(records[mode], storage, mode);
+    },
+  };
 }
 
 export function loadBest(storage, mode = 'main') {
   try {
     const best = JSON.parse((storage ?? localStorage).getItem(bestKeys[mode]));
-    if (best && [best.score, best.seconds].every(n => Number.isFinite(n) && n >= 0)) return best;
+    if (Number.isSafeInteger(best?.score) && best.score >= 0 && Number.isFinite(best.seconds) &&
+        best.seconds >= 0) return best;
   } catch {
     // No usable local record.
   }

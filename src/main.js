@@ -143,7 +143,7 @@ async function start() {
   window.addEventListener('resize', resize);
   resize();
 
-  let drive, run, cop, forced = null;
+  let drive, run, cop, best, forced = null;
   const records = {};
   const clock = new GameClock();
   options = settings(offset => {
@@ -154,6 +154,7 @@ async function start() {
   const input = keyboard(() => !game.playing, look, () => game.state === 'END');
 
   function changeState(next, previous) {
+    if (next === 'END' || next === 'MENU' || next === 'PAUSED') best?.flush();
     menus.sync();
     if (next === 'END') return audio.setCrashed(true);
     input.clear();
@@ -167,7 +168,7 @@ async function start() {
       audio.setPaused(true);
       audio.setCrashed(false);
       clock.remainder = 0;
-      drive = run = cop = null;
+      drive = run = cop = best = null;
       moveCop?.(null);
       siren.stop();
       mirror.hidden = true;
@@ -189,11 +190,12 @@ async function start() {
 
   // Keep the scene, preferences, listeners and audio graph across attempts.
   function restart(fromMenu = false) {
+    best?.flush();
     clock.resync();
     blur.reset();
     clock.remainder = 0;
     ({ drive, run, cop } = startAttempt(game, options.driving, forced, fromMenu ? opening : null));
-    trackBest(run.scoring, records, game.mode);
+    best = trackBest(run.scoring, records, game.mode);
     run.onPaint = car => {
       // Use the existing close-pass pulse once, even before centre crossing.
       chase.kicked.add(car);
@@ -204,7 +206,7 @@ async function start() {
     seat.reset();
     chase.x = drive.x;
     chase.update(0, drive);
-    showHUD(drive, run, false, records[game.mode], cop);
+    showHUD(drive, run, false, best.current, cop);
     audio.setCrashed(false);
   }
   changeState(game.state);
@@ -258,6 +260,7 @@ async function start() {
       pattern.hidden = !pattern.hidden;
     }
   });
+  window.addEventListener('pagehide', () => best?.flush());
   document.addEventListener('visibilitychange', () => {
     clock.resync();
     blur.reset();
@@ -333,7 +336,7 @@ async function start() {
     else moveCop?.(null);
     moveCar(drive, inside);
     if (line.visible) line.update(run);
-    showHUD(drive, run, run.hit && game.canRestart(time), records[game.mode], cop);
+    showHUD(drive, run, run.hit && game.canRestart(time), best.current, cop);
     dirty = false;
     const rollScale = options.effects.roll / 100;
     if (chase.rollScale !== rollScale) chase.setRollScale(rollScale);
@@ -383,7 +386,9 @@ async function start() {
       if (screen !== 'menu') {
         game.play('main');
         game.skip();
-        run.scoring.score = 12840;
+        run.scoring.eligible = false;
+        run.scoring.distancePoints = 8240;
+        run.scoring.passPoints = 4600;
         run.scoring.seconds = 94;
         records[game.mode] = { score: 17420, seconds: 122 };
         cop.caught = screen === 'caught';

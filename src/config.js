@@ -546,6 +546,8 @@ export const police = {
 };
 
 export const scoring = {
+  distancePointsPerMetre: 1,
+  distanceThresholdKmh: 140, // strictly above, live for subsequent movement
   nearGap: 1.0,          // maximum visible clearance in metres
   minPassKmh: 15,        // minimum closing speed
   closenessMin: 10,

@@ -6,7 +6,7 @@
 
 Double-click `play.command` or use `npm run dev`. Enter Main or Endless, finish or skip the opening, press **B** and click **Pursuit Lab**. A temporary patrol in the Lab is independent of the normal mode. [Manual test sequence](PLAYTEST-05B-PURSUIT-LAB.md)
 
-The development import and frame path are gated by `import.meta.env.DEV`. There is no Lab in the production UI. The Lab uses the production Drive, Traffic, scoring, CopAI, Officer, perception, planning, steering, braking, contact and capture systems. Its own Traffic has no record listener. With capture disabled it still calls the real capture check, stores the virtual hold and clears arrest before the next step.
+The development import and frame path are gated by `import.meta.env.DEV`. There is no Lab in the production UI. The Lab uses the production Drive, Traffic, scoring, CopAI, Officer, perception, planning, steering, braking, contact and capture systems. Its own Traffic is ineligible for records and never attaches a record tracker. With capture disabled it still calls the real capture check, stores the virtual hold and clears arrest before the next step.
 
 ## Scenario Presets
 
@@ -63,7 +63,7 @@ At launch the Lab freezes a copy of the scenario and effective tuning, player an
 | INCOMPLETE RECORDING | No input, a gap, invalid mask, missing endpoint or rolled-off start. Remaining frames are playable. Increase the buffer before retrying or stop sooner. |
 | UNSUPPORTED COMPARISON | Changed runtime, unsupported setup or ambiguous steering intervention. An unavailable intervention can have a verified baseline. |
 
-Validation compares the recorded vehicle, control, traffic, scoring, observation, decision, RNG, contact, measurement and outcome fields. It includes section events, the crash vehicle index, tracked observations and queued samples with their delivery times. Checking queue lengths alone missed a deliberately altered tick-1 observation until the first steering response at tick 16. A short recording could even pass. Immutable observation copies now expose the first affected frame. Validation excludes visual indicators, event prose and heuristic labels. It rebuilds from launch without serializing every internal planner object. There is no cross-build file format. Any failed baseline blocks dependent rows and marks them unverified.
+Validation compares the recorded vehicle, control, traffic, scoring, observation, decision, RNG, contact, measurement and outcome fields. It checks distance points, fractional carry, pass points, debug adjustments and the time of the last award alongside the total. It includes section events, the crash vehicle index, tracked observations and queued samples with their delivery times. Checking queue lengths alone missed a deliberately altered tick-1 observation until the first steering response at tick 16. A short recording could even pass. Immutable observation copies now expose the first affected frame. Validation excludes visual indicators, event prose and heuristic labels. It rebuilds from launch without serializing every internal planner object. There is no cross-build file format. Any failed baseline blocks dependent rows and marks them unverified.
 
 ## Paired controls
 

@@ -35,7 +35,7 @@ function race(seed, section, { x, launch, perfect }) {
     run.step(1 / hz, drive, drive.distance - before);
     ticks++;
   }
-  return { seconds: ticks / hz, survived: !run.hit, score: run.score, paints };
+  return { seconds: ticks / hz, survived: !run.hit, score: run.score, passPoints: run.scoring.passPoints, paints };
 }
 
 console.log(`${seeds} seeds, ${handling.topSpeedKmh} km/h, ${limit}s cap, including the approach`);
@@ -56,7 +56,7 @@ for (const section of traffic.order) {
   console.log(section, 'straight points/min', rate(all), 'paint contacts', all.reduce((n, r) => n + r.paints, 0));
   const launch = Array.from({ length: seeds }, (_, i) => race(i + 1, section, { launch: true }));
   console.log(section, 'normal launch straight points/min', rate(launch), 'survivors', launch.filter(r => r.survived).length);
-  if (all.some(r => r.paints) || launch.some(r => r.score || r.paints)) {
+  if (all.some(r => r.paints) || launch.some(r => r.passPoints || r.paints)) {
     throw Error('Unexpected straight-line farming in ' + section);
   }
   const perfect = Array.from({ length: seeds }, (_, i) => race(i + 1, section, { perfect: true }));

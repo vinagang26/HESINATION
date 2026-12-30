@@ -53,11 +53,11 @@ function recycleLimits(inside) {
 
 export class Traffic {
   constructor(random = Math.random, forced = null, player = rollingDrive(), setup) {
+    this.scoring = new Scoring(setup, forced);
     if (import.meta.env?.DEV && Traffic.startCourse) random = Traffic.startCourse(this, player, random);
     this.random = random;
     this.clock = new Sections(random, forced);
     this.distance = this.time = 0;
-    this.scoring = new Scoring(setup, forced);
     this.nudge = 0;
     this.hit = null;
     this.force(forced, player);
@@ -69,6 +69,7 @@ export class Traffic {
   get pattern() { return this.forks.find(f => f.end + f.offset > this.distance)?.pattern; }
 
   force(name, player) {
+    if (name) this.scoring.eligible = false;
     this.patrol?.resetRoad();
     this.clock.forced = name;
     this.cars = [];
@@ -209,8 +210,16 @@ export class Traffic {
   }
 
   step(dt, drive, advance, _elapsed = dt, inside = false) {
-    if (this.hit) return;
+    if (this.hit || this.patrol?.caught || dt <= 0) return;
     const before = drive.distance;
+    const speedKmh = drive.speed * 3.6;
+    // Use the unrounded Drive step when it agrees with the supplied displacement.
+    // A position reset or teleport cannot contribute extra metres.
+    const tolerance = Number.EPSILON * Math.max(1, Math.abs(before));
+    let metres = advance;
+    if (drive.stepMetres != null) {
+      metres = Math.abs(advance - drive.stepMetres) <= tolerance ? drive.stepMetres : 0;
+    } else if (metres > drive.speed * dt + tolerance) metres = 0;
     this.time += dt;
     this.distance += advance - this.reference * dt;
     for (const f of this.forks) f.offset += (f.flow - this.reference) * dt;
@@ -220,11 +229,15 @@ export class Traffic {
       // Rear contact with a cruiser ahead may shorten the player's step.
       const correction = drive.distance - before;
       advance += correction;
+      metres += Math.min(0, correction);
       this.distance += correction;
     }
     this.clock.advance(advance);
     const lane = Math.round((drive.x - laneCenters[0]) / laneWidth);
-    this.scoring.step(dt, drive.speed * 3.6, this.cars, lane);
+    // Contacts change the next velocity instantaneously. Only a position
+    // correction shortens this tick's already integrated forward movement.
+    this.scoring.step(dt, drive.speed * 3.6, this.cars, lane, metres,
+      (drive.stepStartSpeed ?? drive.speed) * 3.6, speedKmh);
 
     // Drive computes a fresh heading each tick. Layer the short contact
     // response over it without changing steering or lateral velocity.

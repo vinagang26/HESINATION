@@ -51,6 +51,8 @@ export function captureFrame(session, feintEvents = [], activeFeint = null, extr
       sections: run.clock.events.map(event => ({ ...event })), previousYaw: run.previousYaw,
       crashCar: run.hit ? run.cars.indexOf(run.hit) : null,
       nextFill: run.nextFill, score: run.score, streak: run.scoring.streak, slow: run.scoring.slow,
+      distancePoints: run.scoring.distancePoints, distanceCarry: run.scoring.distanceCarry,
+      passPoints: run.scoring.passPoints, debugPoints: run.scoring.debugPoints, earnedAt: run.scoring.earnedAt,
       groups: run.forks.length, tail: run.forks.length ? run.tail() : null },
     distance: run.distance,
     reference: run.reference,
