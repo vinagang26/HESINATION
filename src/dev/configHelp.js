@@ -463,6 +463,8 @@ const groups = {
     catchHoldSeconds: ['Uninterrupted time inside the capture zone (seconds)', 'More time to recover', 'Captured sooner'],
   },
   scoring: {
+    distancePointsPerMetre: ['Points per eligible forward metre (live)', 'More distance points and earlier stars', 'Fewer points, zero disables distance scoring'],
+    distanceThresholdKmh: ['Score distance strictly above this speed (km/h, live)', 'Requires faster driving', 'More travel qualifies'],
     nearGap: ['Maximum side clearance for a scoring pass (m)', 'Wider passes score', 'Only closer passes score'],
     minPassKmh: ['Required speed advantage for a scoring pass (km/h)', 'Requires a faster overtake', 'Slower overtakes qualify'],
     closenessMin: points('Points at maximum clearance'),

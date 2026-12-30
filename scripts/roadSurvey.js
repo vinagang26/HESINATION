@@ -21,7 +21,7 @@ export function snapshot(drive, run, cop) {
   road.nudge = run.nudge;
   road.previousYaw = run.previousYaw;
   road.cars = run.cars.map(car => ({ ...car }));
-  road.scoring.score = run.score;
+  Object.assign(road.scoring, run.scoring, { popups: [...run.scoring.popups], eligible: false });
   let painted = false;
   road.onPaint = () => { painted = true; };
   let pursuer;

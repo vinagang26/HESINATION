@@ -104,34 +104,41 @@ test('leaving Main hides the whole cruiser including its lamps and reuses it on 
   }
 });
 
-test('legacy Main and Endless records reload separately and obey the same eligibility rules', () => {
-  const data = new Map([['hesination.best', '{"score":100,"seconds":5}']]);
+test('versioned Main and Endless records reload separately and obey the same eligibility rules', () => {
+  const legacy = [['hesination.best', '{"score":100,"seconds":5}'],
+    ['hesination.best.endless', '{"score":8000,"seconds":44}']];
+  const data = new Map(legacy);
   const store = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
   const records = {};
   function attempt(mode, forced) {
     const score = new Scoring({}, forced);
-    trackBest(score, records, mode, store);
+    score.record = trackBest(score, records, mode, store);
     return score;
   }
   const main = attempt('main'), endless = attempt('endless');
-  assert.equal(records.main.score, 100);
+  assert.equal(records.main, null);
   assert.equal(records.endless, null);
   endless.pass(0, 325);
-  assert.equal(loadBest(store).score, 100);
+  endless.record.flush();
+  assert.equal(loadBest(store), null);
   main.pass(0, 325);
   main.pass(0, 325);
+  main.record.flush();
+  for (const [key, value] of legacy) assert.equal(data.get(key), value);
   assert.equal(loadBest(store, 'endless').score, 150);
   assert.equal(loadBest(store, 'main').score, 300);
   for (const mode of ['endless', 'main']) {
     const debug = attempt(mode);
     debug.adjust(1);
     debug.pass(0, 325);
+    debug.record.flush();
     const practice = attempt(mode, 'dense');
     for (let i = 0; i < 5; i++) practice.pass(0, 325);
+    practice.record.flush();
     assert.equal(loadBest(store, mode).score, mode === 'main' ? 300 : 150);
   }
   for (const invalid of ['{', '{"score":-1,"seconds":0}', '{"seconds":1e999,"score":1}']) {
-    data.set('hesination.best.endless', invalid);
+    data.set('hesination.best.endless.v2', invalid);
     assert.equal(loadBest(store, 'endless'), null);
     assert.equal(loadBest(store).score, 300);
   }
@@ -142,9 +149,10 @@ test('blocked storage keeps per-mode session records through retries', () => {
   const records = {};
   for (const mode of ['endless', 'main', 'endless']) {
     const score = new Scoring();
-    trackBest(score, records, mode, store);
+    const best = trackBest(score, records, mode, store);
     if (mode === 'main') assert.equal(records.main, null);
     else score.pass(0, 325);
+    best.flush();
   }
   assert.equal(records.endless.score, 150);
 });

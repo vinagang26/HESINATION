@@ -128,7 +128,6 @@ let lastStars;
 
 function showPolice(cop, run, drive) {
   caught.hidden = !cop.caught;
-  if (cop.caught) write(byId('caught-score'), 'Score ' + points.format(run.score));
   const beside = Math.abs(cop.z) < (rules.playerLength + copLength) / 2;
   const relation = beside ? (cop.x < drive.x ? 'Left' : 'Right') : cop.z < 0 ? 'Ahead'
     : cop.trend < 0 ? 'Closing' : cop.trend > 0 ? 'Opening' : 'Steady';
@@ -193,12 +192,16 @@ export function showHUD(drive, run, canRestart, best, cop) {
   const record = best ? 'BEST ' + points.format(best.score) + ' · '
     + Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0') : 'BEST —';
   write(byId('live-best'), record);
-  if (cop?.caught) write(byId('caught-best'), record);
   crash.hidden = !canRestart;
-  if (canRestart) {
-    write(byId('result'), 'Score ' + points.format(total) + ' · Time ' + duration(seconds));
-    write(byId('best'), record);
-    write(byId('rate'), points.format(pointsPerMinute) + ' points per minute');
+  if (canRestart || cop?.caught) {
+    const prefix = cop?.caught ? 'caught-' : '';
+    const { distancePoints, passPoints, debugPoints } = run.scoring;
+    const debugText = debugPoints ? ' · Debug ' + (debugPoints > 0 ? '+' : '') + points.format(debugPoints) : '';
+    write(byId(cop?.caught ? 'caught-score' : 'result'), 'Score ' + points.format(total) + ' · Time ' + duration(seconds));
+    write(byId(prefix + 'breakdown'), 'Distance ' + points.format(distancePoints) + ' pts · Passes '
+      + points.format(passPoints) + ' pts' + debugText);
+    write(byId(prefix + 'best'), record);
+    write(byId(prefix + 'rate'), points.format(pointsPerMinute) + ' points per minute');
   }
 }
 

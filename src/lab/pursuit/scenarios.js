@@ -288,6 +288,7 @@ export function createScenarioSession(scenarioId, rawConfig = {}, setup = {}) {
   };
   try {
     run = new Traffic(rng, cfg.sector, cfg.trafficEnabled ? drive : { speed: 0 }, driving);
+    run.scoring.eligible = false;
   } finally {
     Traffic.startCourse = prevStartCourse;
   }

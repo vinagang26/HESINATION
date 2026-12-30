@@ -150,7 +150,9 @@ function race(seed, mode) {
       if (run.hit || cop.caught || tick + 1 === ticks) {
         result = { seed, firstBrake, sinceBrake: braking == null ? null : run.time - braking, seconds: run.time, metres: drive.distance, x: drive.x, section: run.section,
           ...cop.stats, overlaps, suspended, maxZ, endZ: cop.z, meanX: lateral / (tick + 1),
-          stars: cop.stars, score: run.score, hidden, invalid, paints, passes: passes.slice(), needles: needles.slice(),
+          stars: cop.stars, score: run.score, distancePoints: run.scoring.distancePoints,
+          passPoints: run.scoring.passPoints, debugPoints: run.scoring.debugPoints,
+          hidden, invalid, paints, passes: passes.slice(), needles: needles.slice(),
           outcome: run.hit ? 'crash' : cop.caught ? 'caught' : 'survived' };
         if (cop.caught) Object.assign(result, capture(drive, run, cop), { recovery: recovery(hold) });
         if (run.hit) result.hit = run.hit.type.label;

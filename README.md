@@ -26,9 +26,13 @@ handling, transmission, cameras, driving sounds and scoring rules.
 while paused or **Menu** after a crash, then choose **PLAY** again.
 
 Each mode shows its own best score and time during play and on the results
-screen. Main keeps existing records in `hesination.best`. Endless uses
-`hesination.best.endless`. Both are local to the same browser profile and
-site address. If storage is blocked, records last for the current page session.
+screen. Distance scoring starts fresh in `hesination.best.v2` (Main) and
+`hesination.best.endless.v2` (Endless). The previous `hesination.best` and
+`hesination.best.endless` values remain untouched. Use the same browser profile,
+host and port. If storage is blocked, records last for the current page session.
+The live best tracks the time of the last point earned, even with zero passes.
+Eligible improvements save on pause, end, restart, menu exit or page hide.
+A sudden process kill can lose progress since the last save.
 
 ## Controls
 
@@ -124,16 +128,25 @@ requires 0.8 uninterrupted seconds with the cruiser behind, less than
 alone cannot end the run. Turning the camera or hiding the HUD has no
 effect on capture. See [the patrol playtest guide](GAMEPLAY-05.md).
 
+Both modes earn **1 point per forward metre strictly above 140 km/h**.
+At or below the limit, the distance counter waits and keeps partial credit.
+Only a fresh attempt resets it. The speed test uses unrounded speed, so the
+cluster may still show 140 when you have just crossed the limit. Distance
+earns no streak, popup or bonus. Main checks the combined score each tick
+at 0 / 6,000 / 15,000 / 30,000 / 50,000. Slowing down does not end pursuit.
+
 Close by at least 15 km/h and pass within one metre to score when your
 rear bumper clears the other vehicle. In both modes, clearance earns 10–100 points,
 with tighter passes worth more. Speed adds up to 50 points from 150 to
 325 km/h. Manual adds 10% and Assists Off adds 20% at the time of the pass.
-A scrape breaks the streak and earns no points. Driving below nearby
+A scrape breaks the streak and earns no pass points. Driving below nearby
 traffic speed for a second also breaks the streak. You keep earned points.
 
-The crash summary shows score, time, points per minute and the local
-best with its time. Starting in a forced section or adjusting the score
-with **[** and **]** in the **F** guide excludes the run from records.
+**CRASH** and **NHẬP KHO** show the total, distance **points**, pass points,
+time, combined points per minute and the local best with its time. Debug
+adjustments appear separately. Forced sectors (even after returning to Auto),
+score adjustments, altered distance rules, tuned pass awards and Lab trials
+are ineligible. An earlier eligible best already saved stays intact.
 On the development server, Lab and tuning take priority over score shortcuts.
 
 For per-run notifications, listen on `run.scoring` using `addEventListener`.
@@ -213,7 +226,10 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
   pixels, three hex colours, lookahead and window in metres, sensitivity,
   smoothing and redraw rate. The HUD limits the diameter on smaller screens.
 - `rules` sets collision margins, pass thresholds, paint contact limits and effects, and restart delay.
-- `scoring` sets awards, setup percentages, streak timing, traffic sampling, popups and the debug step.
+- In the backtick panel, search for `scoring.distance`. Both
+  `distancePointsPerMetre` (1) and `distanceThresholdKmh` (140) apply on the
+  next tick. Existing points and fractional credit keep their original value.
+  Restore defaults and retry for a record-eligible attempt.
 - `police.driver` adjusts observation, prediction, commitment and recovery live.
   Start with `reactionSeconds`, `commitmentSeconds` and `risk`. Change
   `police.patrol` and retry for vehicle handling. `police.levels` sets
@@ -244,6 +260,37 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
   and ignition cuts. Auto keeps its own simulated gear and RPM sound.
 - `camera.passKick` scales the brief vertical kick. Setting `wind.shake` to zero
   disables it along with normal camera vibration.
+
+## Distance scoring checks · 04B.1
+
+Drive integrates longitudinal movement separately from sideways travel.
+Traffic checks the supplied step against Drive’s unrounded increment and
+deducts any backward police correction. Contact speed changes take effect
+on the next movement. The terminal tick counts once. Menus, pauses, replay
+playback and time after a crash or arrest add nothing.
+
+At a crossing, assume linear speed and a constant forward share during
+the tick. Multiply the corrected displacement by the area above the speed
+cutoff in time (integrate **full** speed only while speeding), divided by
+the full speed integral. A crossing at a single endpoint has zero duration.
+Accumulate fractional points, flooring with a 1e-9 point allowance at whole
+boundaries. Retain the residual so repeated crossings cannot compound rounding.
+
+Run `node --test test/distance.test.js`. At 30, 60, 120 and 240 Hz the
+steady-speed fixtures yield 2,000 at 200 km/h for 36 s, 5,000 at 300 for
+60 s and 6,500 at 325 for 72 s. The tolerance of 1e-8 point covers floating
+point accumulation across tens of thousands of additions, far below one
+displayed point. Speed ramps use identical prescribed motion. Real drives
+always use 120 Hz, and changing the physics timestep can change the trajectory.
+
+For the seeded comparison run
+`SCENARIO=launch,exact TRAFFIC_SEEDS=32 DETAIL=1 node scripts/gameplay.js`.
+Across these 64 planned drives capped at 60 s, distance supplied 237,856 of
+303,527 points (78.4%). Compared with 5b7134f, two-star runs rose from 0 to
+21 and captures from 34 to 35. Launch seed 29 reached 6,000 at 51.09 s
+and ended in capture at 56.90 s. With distance disabled it survived the cap.
+These are scripted outcomes. Developer review is pending for pass value,
+star pacing and how easy it is to read the two subtotals.
 
 ## Traffic checks and benchmarks
 

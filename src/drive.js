@@ -227,7 +227,10 @@ export class Drive {
     this.lateralSpeed = clamp(next, -left, right);
     this.x = clamp(this.x + this.lateralSpeed * dt, -this.limit, this.limit);
     const forward = Math.sqrt(Math.max(0, this.speed ** 2 - this.lateralSpeed ** 2));
-    this.distance += forward * dt;
+    // Preserve the integrated step before adding it to a potentially large odometer.
+    this.stepStartSpeed = previousSpeed;
+    this.stepMetres = forward * dt;
+    this.distance += this.stepMetres;
     this.travel += this.speed * dt;
 
     // Lead the body slightly into turns and avoid snapping to full yaw at launch.

@@ -128,10 +128,10 @@ test('top-speed passes pay independently after bumper clearance and extend a str
     const expected = run.distance <= first.at + rear ? 0 : run.distance <= second.at + rear ? 1 : 2;
     assert.equal(run.scoring.streak, expected);
     assert.equal(awards.length, expected);
-    assert.equal(run.score, awards.reduce((sum, a) => sum + a.points, 0));
+    assert.equal(run.scoring.passPoints, awards.reduce((sum, a) => sum + a.points, 0));
   }
   assert.ok(pack.every(c => c.passed));
-  const total = run.score;
+  const total = run.scoring.passPoints;
   for (const award of awards) {
     assert.equal(award.speed, 325);
     assert.equal(award.points, Math.round(60 + 90 * (1 - award.clearance) ** 2));
@@ -139,7 +139,7 @@ test('top-speed passes pay independently after bumper clearance and extend a str
   // Coast with the pack to hold the streak without another encounter.
   for (let i = 0; i < 6 / dt; i++) run.step(dt, drive, traffic.sections.flatOut.flowSpeed / 3.6 * dt);
   assert.equal(run.scoring.streak, 2);
-  assert.equal(run.score, total);
+  assert.equal(run.scoring.passPoints, total);
 });
 
 test('continuous route choices, including automatic transitions at different launch speeds', t => {
@@ -333,6 +333,8 @@ test('the same road survives delayed steering regardless of score and pursuit st
       for (let j = 0; j < 120 / sampleHz; j++) {
         a.step(input);
         b.step(input);
+        // Continue the road comparison after capture, as in the offline survey.
+        if (b.run.patrol?.caught) b.run.patrol = null;
         assert.ok(!a.run.hit && !b.run.hit);
       }
     }
@@ -353,15 +355,15 @@ for (const [seed, score] of [[22, 0], [8, 15000]]) test('wide Flat Out overtakes
         step(input);
         assert.ok(!run.hit);
         assert.equal(drive.speed, handling.topSpeedKmh / 3.6);
-        if (run.time < 25) assert.equal(run.score, score);
+        if (run.time < 25) assert.equal(run.score, score + run.scoring.distancePoints);
         if (cop.held) assert.ok(cop.gap >= 0 && cop.gap < 3 && Math.abs(cop.x - drive.x) < 2.01);
       }
       if (cop.caught) break;
     }
     fork = run.forks[run.forks.indexOf(fork) + 1];
   }
-  if (seed === 8) assert.equal(run.score, score);
-  else assert.ok(run.score > score);
+  if (seed === 8) assert.equal(run.score, score + run.scoring.distancePoints);
+  else assert.ok(run.scoring.passPoints > 0);
   assert.ok(cop.caught && cop.visible);
 });
 
@@ -583,7 +585,7 @@ test('each class uses its own width for near misses', () => {
     run.cars = [{ x, at: 0, ahead: 0, type, closest: Infinity }];
     while (!run.hit && !run.cars[0]?.passed) step({ gas: true });
     assert.equal(run.hit, null);
-    assert.equal(run.score, offset < 0 ? 60 : 0, type.label);
+    assert.equal(run.scoring.passPoints, offset < 0 ? 60 : 0, type.label);
   }
 });
 
@@ -658,14 +660,14 @@ test('yaw counts toward minimum clearance, and visible overlap disqualifies the 
     for (let i = 0; i < 60 && !car.passed; i++) step(60, yaw);
     if (gap < 0) {
       assert.equal(pass, undefined);
-      assert.equal(run.score, 0);
+      assert.equal(run.scoring.passPoints, 0);
       continue;
     }
     const expected = Math.max(0, gap + (1 - Math.cos(yaw)) * rules.playerWidth / 2
       - Math.sin(yaw) * rules.playerLength / 2);
     assert.ok(Math.abs(pass.clearance - expected) < 1e-6);
     assert.equal(pass.speed, drive.speed * 3.6);
-    assert.equal(run.score, pass.points);
+    assert.equal(run.scoring.passPoints, pass.points);
     assert.equal(run.hit, null);
   }
 });
@@ -679,11 +681,11 @@ test('losing overlap ahead discards an unfinished pass, and slow overtakes do no
   car.x += 1;
   for (let i = 0; i < 90; i++) step(60);
   assert.ok(car.passed);
-  assert.equal(run.score, 0);
+  assert.equal(run.scoring.passPoints, 0);
   const slow = encounter(0.2);
   for (let i = 0; i < 160; i++) slow.step(14);
   assert.ok(slow.car.passed);
-  assert.equal(slow.run.score, 0);
+  assert.equal(slow.run.scoring.passPoints, 0);
 });
 
 test('dropping below closing speed mid-pass discards the earlier close gap', () => {
@@ -695,16 +697,16 @@ test('dropping below closing speed mid-pass discards the earlier close gap', () 
   car.x += 1;
   for (let i = 0; i < 60 && !car.passed; i++) step(60);
   assert.ok(car.passed);
-  assert.equal(run.score, 0);
+  assert.equal(run.scoring.passPoints, 0);
 });
 
-test('a crash or side contact breaks a live streak without changing points', () => {
+test('a crash or side contact breaks a live streak without changing pass points', () => {
   for (const gap of [-1, -0.25]) {
     const { run, step } = encounter(gap);
     run.scoring.pass(1, 100);
     step();
     assert.equal(run.scoring.streak, 0);
-    assert.equal(run.score, 10);
+    assert.equal(run.scoring.passPoints, 10);
   }
 });
 
@@ -716,7 +718,7 @@ test('paint nudges away on either side, never scores, and only rearms beyond one
     run.onPaint = other => { assert.equal(other, car); kicks++; };
     step();
     assert.equal(run.hit, null);
-    assert.equal(run.score, 0);
+    assert.equal(run.scoring.passPoints, 0);
     assert.equal(run.scoring.streak, 0);
     assert.equal(drive.speed * 3.6, 190);
     assert.equal(drive.yaw, -side * 2 * Math.PI / 180);
@@ -727,14 +729,14 @@ test('paint nudges away on either side, never scores, and only rearms beyond one
     step();
     drive.x = x - side * (width - 0.25);
     step();
-    assert.equal(run.score, 0);
+    assert.equal(run.scoring.passPoints, 0);
     assert.equal(kicks, 1);
     drive.x = x - side * (width + 1.1);
     step();
     drive.x = x - side * (width - 0.25);
     step();
     assert.equal(kicks, 2);
-    assert.equal(run.score, 0);
+    assert.equal(run.scoring.passPoints, 0);
     assert.equal(run.hit, null);
   }
 });
@@ -750,11 +752,11 @@ test('a lateral scrape can complete a pass, but deeper intrusion still crashes',
   deep.drive.x += 0.35;
   deep.step();
   assert.equal(deep.run.hit, deep.car);
-  assert.equal(deep.run.score, 0);
+  assert.equal(deep.run.scoring.passPoints, 0);
   const edge = encounter(-2 * rules.sideInset - rules.paint.depth);
   edge.step();
   assert.equal(edge.run.hit, edge.car);
-  assert.equal(edge.run.score, 0);
+  assert.equal(edge.run.scoring.passPoints, 0);
 });
 
 test('front and rear impacts crash even when a tick crosses a shallow corner', () => {
@@ -763,7 +765,7 @@ test('front and rear impacts crash even when a tick crosses a shallow corner', (
     const { run, car, step } = encounter(gap, sign * (end + 0.01));
     step(sign * 100);
     assert.equal(run.hit, car);
-    assert.equal(run.score, 0);
+    assert.equal(run.scoring.passPoints, 0);
   }
 });
 
@@ -777,15 +779,15 @@ test('a rotated side normal must be within the paint angle', () => {
     const { run, car, step } = encounter(dx - (type.width + rules.playerWidth) / 2, -rear);
     step(0, yaw);
     assert.equal(run.hit, degrees === 34 ? null : car);
-    assert.equal(run.score, 0);
+    assert.equal(run.scoring.passPoints, 0);
   }
 });
 
 test('a previously passed NPC cannot repay after braking and passing it again', () => {
   const { run, step } = encounter(1);
   for (let i = 0; i < 140; i++) step(15);
-  assert.equal(run.score, 24);
+  assert.equal(run.scoring.passPoints, 24);
   for (let i = 0; i < 80; i++) step(-60);
   for (let i = 0; i < 80; i++) step(60);
-  assert.equal(run.score, 24);
+  assert.equal(run.scoring.passPoints, 24);
 });
