@@ -1,120 +1,83 @@
-import { police, rules } from '../config.js';
-import { laneCenters } from '../highway.js';
+import { police } from '../config.js';
 import { starsFor } from './stars.js';
+import { bumperSpan, patrol, setPerformance } from './patrol.js';
+import { clearCorridor, resolveContacts } from './contact.js';
+import { Officer } from './driver.js';
 
-export const copLength = 5, copWidth = 2;
-const sideSpeed = 9;
-const horizon = 1.2;
+export { copLength, copWidth } from './patrol.js';
+
+const pose = d => ({ distance: d.distance, x: d.x, yaw: d.yaw });
 
 export class CopAI {
   caught = false;
   held = 0;
-  delay = 0;
-  loss = 0;
-  recovery = 0;
-  savedM = 0;
-  visible = true;
+  time = 0;
   trend = 0;
+  input = { gas: true };
+  zone = 'close';
+  touching = new Set();
+  stats = { turns: 0, corrections: 0, misreads: 0, emergencies: 0, slides: 0, recoveries: 0,
+    playerContacts: 0, trafficContacts: 0 };
 
-  constructor(drive, scoring, tune = police) {
+  constructor(player, scoring, tune = police, seed = 42) {
     this.tune = tune;
     this.stars = starsFor(scoring.score, 0, tune.thresholds);
-    const level = tune.levels[this.stars || 1];
-    this.gap = level.startGapM;
-    this.speed = this.cruise = Math.min(drive.speed, level.topSpeedKmh / 3.6);
-    this.x = this.target = drive.x;
-    scoring.addEventListener('pass', ({ detail }) => {
-      if (detail.clearance > tune.threadDelayGapM) return;
-      const range = tune.threadDelayGapM - tune.threadMaxLossGapM;
-      const closeness = range > 0 ? Math.min(1, (tune.threadDelayGapM - detail.clearance) / range) : 1;
-      this.loss = tune.threadSpeedLossKmh * (1 + closeness * (tune.threadMaxMultiplier - 1)) / 3.6;
-      this.delay = tune.threadDelaySeconds;
-      this.recovery = tune.threadRecoverySeconds;
-      this.savedM = 0;
-    });
+    this.drive = patrol(player, tune.patrol, this.level);
+    this.previous = pose(player);
+    this.officer = new Officer(this.x, seed);
   }
 
-  // Positive Z is behind the player. Leave room for body yaw and pitch
-  // even when the simulated bumper gap has run all the way down to zero.
-  get z() {
-    return (rules.playerLength + copLength) / 2 + Math.max(0.4, this.gap);
+  get level() { return this.tune.levels[this.stars || 1]; }
+  get x() { return this.drive.x; }
+  get speed() { return this.drive.speed; }
+  get z() { return this.previous.distance - this.drive.distance; }
+  get gap() { return this.z - bumperSpan(); }
+  get range() { return Math.hypot(Math.max(0, Math.abs(this.z) - bumperSpan()), this.x - this.previous.x); }
+  get visible() { return this.zone !== 'suspended'; }
+
+  resetRoad() {
+    this.officer = new Officer(this.x, this.officer.seed);
+    this.input = { gas: true };
+    this.touching.clear();
+    this.held = 0;
   }
 
-  step(dt, advance, playerX, run) {
+  // Traffic has advanced all bodies to this tick before contact. Only
+  // contact can modify Drive's integrated pose, never a pursuit decision.
+  step(dt, player, run) {
     if (this.caught || dt <= 0) return;
     if (run.hit) {
       this.held = 0;
       return;
     }
-    const t = this.tune;
-    this.stars = starsFor(run.score, this.stars, t.thresholds);
-    const level = t.levels[this.stars || 1];
-    // Match the rolling launch at minimum. Only a needle can open the gap.
-    this.cruise = Math.min(level.topSpeedKmh / 3.6, Math.max(advance / dt, this.cruise + level.accelMps2 * dt));
-    const remaining = this.recovery > 0 && t.threadRecoverySeconds > 0
-      ? Math.min(1, this.recovery / t.threadRecoverySeconds) : 0;
-    const factor = this.delay > 0 ? 1 : remaining * remaining * (3 - 2 * remaining);
-    this.speed = Math.max(0, this.cruise - this.loss * factor);
-    this.savedM += (this.cruise - this.speed) * dt;
-    if (this.delay > 0) this.delay = this.delay > dt + 1e-9 ? this.delay - dt : 0;
-    else this.recovery = Math.max(0, this.recovery - dt);
-    const change = advance - this.speed * dt;
-    this.trend = Math.abs(change) < 1e-9 ? 0 : Math.sign(change);
-    this.gap = Math.max(0, this.gap + change);
-    const inRange = this.gap < level.catchGapM;
-    this.steer(dt, playerX, run.cars, inRange);
-    // Use this tick's position and overlap veto, including the final tick.
-    this.held = inRange && this.clearToCapture(playerX, run.cars)
-      ? this.held + dt : 0;
-    this.caught = this.held > 0 && this.held + 1e-9 >= level.catchHoldSeconds;
+    const range = this.range;
+    this.zone = this.z > (this.zone === 'suspended' ? 540 : 640) ? 'suspended' :
+      this.z > 270 ? 'distant' : 'close';
+    if (this.drive.tune.topSpeedKmh !== this.level.topSpeedKmh) setPerformance(this.drive, this.level);
+    const before = pose(this.drive);
+    this.drive.step(dt, this.input, { assists: false });
+    resolveContacts(this, before, player, run.cars, dt);
+    this.previous = pose(player);
+    this.time += dt;
+    // Sense all participants at the same instant. Apply these pedals and
+    // steering on the next fixed step, including any immediate reflex.
+    const last = this.officer.lastTurn;
+    this.input = this.officer.inputs(this.time, this.drive, player, run.cars, this.tune.driver, this.zone, this.stats);
+    if (last !== this.officer.lastTurn) this.onManeuver?.({ kind: 'turn', ...this.officer.lastTurn });
+    const delta = this.range - range;
+    this.trend = Math.abs(delta) < dt * 0.1 ? 0 : Math.sign(delta);
   }
 
-  clearToCapture(playerX, cars) {
-    if (!this.visible || Math.abs(this.x - playerX) >= (copWidth + rules.playerWidth) / 2) return false;
-    // NPC ahead is positive down the road, while cop.z is positive behind.
-    // Reserve the full corridor between the two bumpers, including corners
-    // of traffic that cut into it without overlapping the cruiser itself.
-    const front = -this.z + copLength / 2;
-    const rear = -rules.playerLength / 2;
-    const left = Math.min(this.x - copWidth / 2, playerX - rules.playerWidth / 2);
-    const right = Math.max(this.x + copWidth / 2, playerX + rules.playerWidth / 2);
-    return !cars.some(({ ahead, x, type }) =>
-      ahead + type.length / 2 >= front && ahead - type.length / 2 <= rear &&
-      x + type.width / 2 >= left && x - type.width / 2 <= right);
-  }
-
-  // Lane choice affects alignment, but still leaves cruise speed alone.
-  steer(dt, playerX, cars, inRange) {
-    const z = this.z;
-    let best = -Infinity;
-    let target = this.target;
-    for (const x of laneCenters) {
-      let clear = horizon;
-      for (const car of cars) {
-        const ahead = car.ahead + z;
-        const span = (car.type.length + copLength) / 2 + 0.3;
-        if (ahead - span > this.speed * horizon) break;
-        if (Math.abs(car.x - x) > (car.type.width + copWidth) / 2 + 0.2) continue;
-        const closing = this.speed - car.speed;
-        if (Math.abs(ahead) <= span) clear = 0;
-        else if (ahead * closing > 0) clear = Math.min(clear, (Math.abs(ahead) - span) / Math.abs(closing));
-      }
-      // Lane loyalty can strand the cruiser just across a divider forever.
-      // At the bumper, prefer the nearest equally clear lane and still
-      // travel there at the normal steering speed before counting a hold.
-      const loyalty = inRange ? 0 : (x === this.target ? 0.08 : 0) - Math.abs(x - this.x) * 0.025;
-      const merit = clear - Math.abs(x - playerX) * 0.05 + loyalty;
-      if (merit > best) {
-        best = merit;
-        target = x;
-      }
+  capture(dt, player, run) {
+    if (this.caught || dt <= 0) return;
+    this.stars = starsFor(run.score, this.stars, this.tune.thresholds);
+    const valid = !run.hit && this.zone !== 'suspended' && this.gap >= -1e-7 &&
+      this.gap < this.level.catchGapM && clearCorridor(this.drive, player, run.cars);
+    if (this.held && !valid && !run.hit) {
+      this.onManeuver?.({ kind: 'holdLost', time: this.time, duration: this.held, gap: this.gap,
+        lateral: player.x - this.x, speed: this.speed, turn: this.officer.lastTurn });
     }
-    this.target = target;
-    const travel = sideSpeed * dt;
-    this.x += Math.max(-travel, Math.min(travel, target - this.x));
-    // A boxed-in lane or a late cut across a truck must never show two
-    // bodies intersecting. This also invalidates any capture hold.
-    this.visible = !cars.some(car => Math.abs(car.ahead + z) <= (car.type.length + copLength) / 2 + 0.1
-      && Math.abs(car.x - this.x) <= (car.type.width + copWidth) / 2 + 0.1);
+    this.held = valid ? this.held + dt : 0;
+    this.caught = valid && this.held + 1e-9 >= this.level.catchHoldSeconds;
   }
 }

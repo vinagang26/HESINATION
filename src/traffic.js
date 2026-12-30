@@ -1,3 +1,4 @@
+import { separation, lateralImpact } from './collision.js';
 import { Scoring } from './scoring.js';
 import { flowKmh, camera, freeLook, police, cockpit, handling, rules, startSpeedKmh, traffic, wind } from './config.js';
 import { halfWidth, laneCenters, laneWidth } from './highway.js';
@@ -50,35 +51,6 @@ function recycleLimits(inside) {
   return limits;
 }
 
-// Signed separation along all four rectangle normals. Measure visible gaps
-// with the full bodies and apply forgiveness only when testing for impact.
-function separation(yaw, other, dx, dz, inset = false) {
-  const side = inset ? rules.sideInset : 0, end = inset ? rules.endInset : 0;
-  const w = rules.playerWidth / 2 - side, l = rules.playerLength / 2 - end;
-  const a = other.width / 2 - side, b = other.length / 2 - end;
-  const sin = Math.sin(yaw), cos = Math.cos(yaw);
-  const s = Math.abs(sin), c = Math.abs(cos);
-  const span = b + w * s + l * c;
-  const x = Math.abs(dx) - (a + w * c + l * s);
-  const z = Math.abs(dz) - span;
-  const across = Math.abs(dx * cos - dz * sin) - (w + a * c + b * s);
-  const along = Math.abs(dx * sin + dz * cos) - (l + a * s + b * c);
-  return { x, z, across, along, span, gap: Math.max(x, z, across, along) };
-}
-
-// At highway speeds a single tick can bury a bumper deeper than the
-// lateral overlap. The last axis to close gives the initial contact normal.
-function lateralImpact(prev, now, yaw) {
-  const threshold = Math.cos(rules.paint.normalDeg * Math.PI / 180);
-  const entry = axis => prev.gap < 0 ? now[axis]
-    : prev[axis] < 0 ? -Infinity : prev[axis] / (prev[axis] - now[axis]);
-  const x = entry('x'), z = entry('z'), across = entry('across'), along = entry('along');
-  const last = Math.max(x, z, across, along);
-  if (last === z) return false;
-  if (last === x) return true;
-  return Math.abs(last === across ? Math.cos(yaw) : Math.sin(yaw)) >= threshold;
-}
-
 export class Traffic {
   constructor(random = Math.random, forced = null, player = rollingDrive(), setup) {
     if (import.meta.env?.DEV && Traffic.startCourse) random = Traffic.startCourse(this, player, random);
@@ -97,6 +69,7 @@ export class Traffic {
   get pattern() { return this.forks.find(f => f.end + f.offset > this.distance)?.pattern; }
 
   force(name, player) {
+    this.patrol?.resetRoad();
     this.clock.forced = name;
     this.cars = [];
     this.forks = [];
@@ -107,6 +80,9 @@ export class Traffic {
 
   fill(player) {
     const horizon = planningHorizon() + 25;
+    // Extra trailing bodies take part in contact and following only.
+    // Keep the same generator input as the player-only road.
+    const active = this.patrol ? this.cars.filter(c => !c.retired) : this.cars;
     while (!this.forks.length || this.tail() < this.distance + horizon) {
       const prev = this.forks.at(-1);
       const driver = prev?.fast.drive ?? player;
@@ -144,7 +120,7 @@ export class Traffic {
         if (!candidate || candidate.end <= start) continue;
         const offset = prev ? prev.offset + (prev.flow - candidate.flow) * eta : 0;
         Object.assign(candidate, { quotas: quotas.slice(), offset, eta, due });
-        if (!scatter(this.random, prev, candidate, from, this.cars, this.visibility)) {
+        if (!scatter(this.random, prev, candidate, from, active, this.visibility)) {
           this.visibility.retries++;
           continue;
         }
@@ -154,7 +130,15 @@ export class Traffic {
       if (!plan) throw Error('Could not plan traffic routes in ' + profile.name);
       this.visibility.groups++;
       this.forks.push(plan);
+      if (!prev && this.patrol && this.patrol.z < 0) {
+        // A manual sector reset can start a fresh road around a passing unit.
+        plan.cars = plan.cars.filter(c => Math.abs(c.at - this.distance + this.patrol.z) > 14);
+      }
       this.cars.push(...plan.cars);
+      if (active !== this.cars) {
+        active.push(...plan.cars);
+        active.sort((a, b) => a.at - b.at);
+      }
       this.cars.sort((a, b) => a.at - b.at);
     }
     for (const car of this.cars) car.ahead = car.at - this.distance;
@@ -226,11 +210,19 @@ export class Traffic {
 
   step(dt, drive, advance, _elapsed = dt, inside = false) {
     if (this.hit) return;
-    this.clock.advance(advance);
+    const before = drive.distance;
     this.time += dt;
     this.distance += advance - this.reference * dt;
     for (const f of this.forks) f.offset += (f.flow - this.reference) * dt;
     this.moveCars(dt);
+    if (this.patrol) {
+      this.patrol.step(dt, drive, this);
+      // Rear contact with a cruiser ahead may shorten the player's step.
+      const correction = drive.distance - before;
+      advance += correction;
+      this.distance += correction;
+    }
+    this.clock.advance(advance);
     const lane = Math.round((drive.x - laneCenters[0]) / laneWidth);
     this.scoring.step(dt, drive.speed * 3.6, this.cars, lane);
 
@@ -243,6 +235,7 @@ export class Traffic {
     for (const car of this.cars) {
       const dz = car.ahead;
       if (dz > rules.playerLength + longest) break;
+      if (car.retired) continue;
       const closing = advance - car.speed * dt;
       const before = dz + closing;
       const dx = car.x - drive.x;
@@ -250,6 +243,7 @@ export class Traffic {
       this.contact(car, drive, dx, lateral, before, body);
       if (this.hit) {
         this.scoring.breakStreak();
+        this.patrol?.capture(dt, drive, this);
         return;
       }
       if (!car.passed) {
@@ -258,11 +252,29 @@ export class Traffic {
       }
     }
     drive.yaw = this.previousYaw = heading + this.nudge;
+    this.patrol?.capture(dt, drive, this);
     const { behind, ahead } = recycleLimits(inside);
     // Forward rendering and route history keep their original bounds.
     this.forwardCutoff = behind;
     const retire = Math.max(behind, rearFadeStart() + Math.max(1, freeLook.fadeDistance));
-    while (this.cars.length && this.cars[0].ahead < -retire) this.cars.shift();
+    if (this.patrol) {
+      // Keep a continuous road through the active pursuit and an extra
+      // local window for a trailing unit, even during distant suspension.
+      const z = this.patrol.z;
+      for (let i = this.cars.length - 1; i >= 0; i--) {
+        const car = this.cars[i];
+        if (car.ahead >= -retire) {
+          // Re-enter at the outer, transparent edge if the player slowed.
+          if (car.retired) car.retired = false;
+          continue;
+        }
+        car.retired = true;
+        if (car.ahead < -Math.max(retire, z + 75) ||
+            (car.ahead < -800 && car.ahead + z > 320)) this.cars.splice(i, 1);
+      }
+    } else {
+      while (this.cars.length && this.cars[0].ahead < -retire) this.cars.shift();
+    }
     while (this.forks.length && this.forks[0].end + this.forks[0].offset < this.distance - behind) this.forks.shift();
     // Batch lookahead checks. A few centimetres of line drift should not
     // change when a new group is seeded in a Lab comparison.

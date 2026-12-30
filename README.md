@@ -59,13 +59,20 @@ Number shortcuts also work on the numeric keypad.
 | Key | Action |
 | --- | --- |
 | Backtick (&#96;) | Toggle the tuning panel. Esc also closes it. Close Lab first. |
-| B | Open or close Lab. |
-| [ / ] | In Lab, cycle backward / forward through variants. Outside Lab, switch to tuning slot A / B even with the panel closed. |
-| Enter / X | Promote / discard the active Lab challenger. |
+| B | Open Driving Lab from a run. Choose Pursuit Lab for isolated experiments. B closes Pursuit or returns to an active Driving Lab trial. |
+| [ / ] | Step one frame in Pursuit replay. Cycle variants in Driving Lab. Outside Lab, switch tuning slots A / B. |
+| Esc / R | In Pursuit Lab, pause or resume locally / retry the scenario. In a seed field, Esc cancels the edit and Enter applies a changed seed with a fresh run. |
+| Space | Enter Pursuit replay paused, then play or pause. Play at the end restarts at the first retained frame. |
+| Enter / X | Promote / discard the active Driving Lab challenger. |
 | Enter / Esc | Leave a Lab text field. Esc restores the previous speed in the speed field. |
 
-Horizontal scrolling also cycles Lab variants. Lab reads `lab/variants/*.json`
-and appends verdicts to `lab/log.jsonl`.
+Horizontal scrolling cycles Driving Lab variants. Driving Lab reads
+`lab/variants/*.json` and appends verdicts to `lab/log.jsonl`.
+Pursuit Lab has ten repeatable scenarios, six cameras, a 5–20 s replay,
+seekable events, AI overlays and provisional **FEINT** diagnostics. Use
+**Exact reproduction** before comparing an officer or a steering change.
+Vehicle and driver slider edits apply on **Retry**. See the
+[Pursuit Lab guide](GAMEPLAY-05B.md) and [playtest steps](PLAYTEST-05B-PURSUIT-LAB.md).
 
 ## Driving and scoring
 
@@ -104,13 +111,18 @@ Press **M** to mute or unmute all sound. Audio starts when you select a mode.
 **SFX volume** adjusts the gearbox, limiter pops and Main's police siren.
 Passing with less than 0.3 m of side clearance gives the camera a small kick.
 
-Every **Main** run starts with one police star and a 70 m lead. The **COP** readout
-shows the bumper gap and whether it is closing or opening. Stars rise with
-score and last until retry. A scored pass within 0.8 m slows the cop by
-40–60 km/h for 1.5 seconds. Another tight pass refreshes that time.
-**NHẬP KHO** requires 0.8 consecutive seconds under 3 m. The cruiser must
-be visible, overlap the player's width and have a clear path between bumpers.
-Breaking any condition resets the hold. At five stars the cop reaches 380 km/h.
+Every **Main** run starts with one star and a 70 m lead. The patrol
+uses its own steering, throttle and brake inputs. It can take a different
+opening, brake behind a truck, pass you or miss a turn. A tight pass earns
+points. Any time you gain comes from the driving itself.
+
+**COP** shows proximity and whether the cruiser is closing, falling back,
+alongside or ahead. At one star it can reach 335 km/h. At five it can
+reach 380 km/h. Stars rise with score and last until retry. **NHẬP KHO**
+requires 0.8 uninterrupted seconds with the cruiser behind, less than
+3 m between bumpers, overlapping widths and a clear corridor. Contact
+alone cannot end the run. Turning the camera or hiding the HUD has no
+effect on capture. See [the patrol playtest guide](GAMEPLAY-05.md).
 
 Close by at least 15 km/h and pass within one metre to score when your
 rear bumper clears the other vehicle. In both modes, clearance earns 10–100 points,
@@ -202,6 +214,12 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
   smoothing and redraw rate. The HUD limits the diameter on smaller screens.
 - `rules` sets collision margins, pass thresholds, paint contact limits and effects, and restart delay.
 - `scoring` sets awards, setup percentages, streak timing, traffic sampling, popups and the debug step.
+- `police.driver` adjusts observation, prediction, commitment and recovery live.
+  Start with `reactionSeconds`, `commitmentSeconds` and `risk`. Change
+  `police.patrol` and retry for vehicle handling. `police.levels` sets
+  performance, initial leads and capture thresholds. The driver's skill
+  stays independent of stars. In development, **F** shows patrol speed,
+  the current decision, target lateral position and pedal.
 - `lights` adjusts rear LED and lens intensity.
 
 - Increase `turnInTime` for a slower steering response. Reduce `returnTime` for quicker recovery.
@@ -229,7 +247,8 @@ adjustments apply live. Reload to regenerate all traffic with new settings.
 
 ## Traffic checks and benchmarks
 
-See [the iteration report](GAMEPLAY-01-02.md) for measurements and caveats.
+See [traffic results](GAMEPLAY-01-02.md) and [physical pursuit results](GAMEPLAY-05.md)
+for measurements and caveats.
 These diagnostics run under Node only. The `POLICE` flag controls the replay
 script independently of the mode selected in the browser.
 
@@ -237,6 +256,9 @@ script independently of the mode selected in the browser.
 npm test
 npm run build
 TRAFFIC_SEEDS=128 node --test test/traffic.test.js test/police.test.js test/sectors.test.js
+node scripts/pursuit-bench.js
+LONG_SECONDS=1200 node --expose-gc scripts/pursuit-bench.js
+node scripts/pursuit-browser.js
 node scripts/straight.js
 node scripts/traffic.js
 TRAFFIC_KMH=400 node scripts/traffic.js
@@ -268,8 +290,8 @@ at three stars. `POLICE=0` isolates the road. Set `TRAFFIC_SEEDS`,
 - `config.js` defines tuning defaults. `settings.js` connects preferences to controls and storage.
 - `drive.js` simulates handling and gears. `scoring.js` tracks awards and streaks. `sound.js` synthesizes driving audio.
 - `game/` owns mode selection, state transitions, the opening and shared attempt setup.
-- `police/` tracks the gap and stars, steers the non-colliding cop model and synthesizes its siren. Tune the chase in `config.js` under `police`.
-- `traffic.js` runs traffic and collisions. `sections.js` schedules distance-based sectors. `vehicles.js` renders the fleet.
+- `police/` runs the patrol Drive, perception, route selection, control, contact, capture, model and siren. Tune the chase in `config.js` under `police`.
+- `collision.js` measures oriented body clearance. `traffic.js` coordinates traffic and collisions. `sections.js` schedules distance-based sectors. `vehicles.js` renders the fleet.
 - `path.js` plans forks. `scatter.js` places traffic and checks visibility. `pathOverlay.js` draws routes.
 - `highway.js` builds the road. `roadside.js` adds scenery. `lighting.js` sets up rendering and lights.
 - `amg.js` loads and animates the car. `rim.js` measures the wheel. `hands.js` poses the driver’s hands and arms.

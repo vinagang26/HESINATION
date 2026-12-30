@@ -46,17 +46,18 @@ function launch(mode, seed = 42) {
   return startAttempt(game, {}, null, null, seededRandom(seed));
 }
 
-test('identical rolling launches, traffic, minimap inputs and awards, only Main listens for pursuit', () => {
+test('identical rolling launches, traffic, minimap inputs and awards, only Main simulates a patrol', () => {
   const main = launch('main'), endless = launch('endless');
   assert.equal(main.cop.stars, 1);
   assert.equal(endless.cop, null);
   for (const { drive, run, cop } of [main, endless]) {
     assert.equal(drive.speed * 3.6, 200);
     assert.ok(run.cars.length);
-    assert.equal(getEventListeners(run.scoring, 'pass').length, cop ? 1 : 0);
+    assert.equal(run.patrol, cop);
+    assert.equal(getEventListeners(run.scoring, 'pass').length, 0);
     run.scoring.pass(0.2, 200);
   }
-  assert.ok(main.cop.delay > 0);
+  assert.equal(main.cop.speed, main.drive.speed);
   assert.equal(main.run.score, endless.run.score);
   assert.deepEqual(main.run.clock.events, endless.run.clock.events);
   assert.deepEqual(main.run.cars, endless.run.cars);

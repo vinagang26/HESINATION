@@ -10,6 +10,7 @@ function cacheFor(path) {
   if (/^sound\.(master|softKnee|ceiling|noiseSeconds|harmonics\.|flutterHz|flutterCents|rumbleQ|rumbleLevel|windLowHz|windBassHz)/.test(path)) return 'scene';
   if (/^sound\.manual\.(exhaust|clunk|grind)\./.test(path) && !/\.(level|bangChance|popLevel|pitchVariation)$/.test(path)) return 'scene';
   if (/^police\.levels\.\d+\.startGapM$/.test(path)) return 'run';
+  if (path.startsWith('police.patrol.')) return 'run';
   // The current schedule, approach and reference speed survive edits.
   if (/^traffic\.(?!minimap\.|label|overlay)/.test(path)) return 'run';
 }
@@ -35,6 +36,12 @@ export function* walkConfig(object, parents = []) {
       }
       if (typeof value === 'number' && !Array.isArray(object)) {
         field.range = value === 0 ? [-1, 1] : [Math.min(0, 3 * value), Math.max(0, 3 * value)];
+        if (path.startsWith('police.driver.')) {
+          field.range = ({ perceptionHz: [3, 30], reactionSeconds: [0, 0.5], memorySeconds: [0.6, 3],
+            commitmentSeconds: [0, 1.5] })[key] ?? [0, 1];
+        }
+        if (/^police\.levels\.\d+\.topSpeedKmh$/.test(path)) field.range = [250, 420];
+        if (path.startsWith('police.patrol.')) field.range = key === 'breakaway' ? [0.6, 1] : [value / 3, value * 2];
         if (path === 'scoring.streakBonusPerPass') field.range = [0, 100];
         // These feed loop increments and the wind buffer allocation.
         if (['traffic.siteStep', 'traffic.models.pillarSpacing', 'traffic.models.ribSpacing'].includes(path)) {

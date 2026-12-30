@@ -126,8 +126,6 @@ canvas { display: block; width: 100vw; height: 100dvh; transition: var(--fade); 
   text-align: center;
   white-space: nowrap;
 }
-#cop-gain { position: absolute; margin-left: 0.8em; opacity: 0; transition: var(--fade); }
-#cop-gain.active { opacity: 1; }
 #cop-trend { margin-left: 1em; opacity: var(--quiet); }
 #police-pulse {
   position: absolute;

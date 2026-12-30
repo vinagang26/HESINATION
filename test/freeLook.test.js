@@ -192,14 +192,15 @@ test('pause, editors and end screens do not consume arrows or latch a turn', t =
   assert.ok(!look.right);
 });
 
-test('cop mesh fades into and out of the existing overlap cutoff without changing pursuit', () => {
+test('civilian proximity cannot hide or fade the cruiser, even in rear view', () => {
   const scene = new Scene();
   const move = copModel(scene);
   const cop = Object.freeze({ x: 0, z: 75, visible: true });
   const car = { x: 0, ahead: -68, type: traffic.vehicles.sedan };
   move(cop, 0, [car]);
   const material = scene.children[0].children[0].material;
-  assert.ok(material.opacity > 0 && material.opacity < 1);
-  move(cop, 0, []);
+  assert.equal(material.opacity, 1);
+  move({ ...cop, z: -10 }, 0);
+  assert.equal(scene.children[0].position.z, -10);
   assert.equal(material.opacity, 1);
 });

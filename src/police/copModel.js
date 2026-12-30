@@ -1,5 +1,6 @@
 import { BoxGeometry, CylinderGeometry, Group, MathUtils, Mesh, MeshStandardMaterial } from 'three';
 import { freeLook } from '../config.js';
+import { rearFadeStart } from '../traffic.js';
 import { copLength, copWidth } from './copAI.js';
 
 export function copModel(scene) {
@@ -33,6 +34,7 @@ export function copModel(scene) {
   box(blue, 0.52, 0.09, 0.15, 0.36, 1.52, 0.32);
   box(black, 1.1, 0.23, 0.04, 0, 0.68, -2.485);
   const wheel = new CylinderGeometry(0.36, 0.36, 0.26, 20);
+  const front = [];
   for (const side of [-1, 1]) {
     box(white, 0.02, 0.55, 2.22, side * 0.95, 0.61, 0.09);
     box(paint, 0.04, 0.4, 0.11, side * 0.84, 1.17, 0.28);
@@ -41,32 +43,26 @@ export function copModel(scene) {
       const tire = new Mesh(wheel, black);
       tire.rotation.z = Math.PI / 2;
       tire.position.set(side * (copWidth / 2 - 0.13), 0.36, axle);
+      if (axle < 0) front.push(tire);
       car.add(tire);
     }
   }
 
-  // Keep the AI's overlap veto. Soften the visual boundary on approach
-  // and exit, without altering pursuit position, timing or lane choice.
+  // Retained traffic behind the camera has its own simulation lifetime.
+  // Fade only at the same rear horizon as the rest of the rendered fleet.
   const materials = [paint, white, glass, black, red, blue, headlight];
   for (const material of materials) material.alphaHash = true;
-  return (cop, seconds, cars = []) => {
-    if (!cop) {
-      car.visible = false;
-      return;
-    }
-    let opacity = 1;
-    if (freeLook.overlapFade > 0) {
-      for (const npc of cars) {
-        const dz = Math.abs(npc.ahead + cop.z) - (npc.type.length + copLength) / 2;
-        const dx = Math.abs(npc.x - cop.x) - (npc.type.width + copWidth) / 2;
-        // Lateral travel is much slower than longitudinal closing speed.
-        const clearance = Math.max(dz - 0.1, (dx - 0.1) * 10);
-        opacity = Math.min(opacity, MathUtils.smoothstep(clearance, 0, freeLook.overlapFade));
-      }
-    }
+  return (cop, seconds, retained) => {
+    const showRetained = import.meta.env?.PROD ? false : retained;
+    const rear = rearFadeStart(), end = rear + Math.max(1, freeLook.fadeDistance);
+    car.visible = !!cop?.visible && (showRetained || cop.z < end);
+    if (!car.visible) return;
+    const opacity = showRetained ? 1 : 1 - MathUtils.smoothstep(cop.z, rear, end);
     for (const material of materials) material.opacity = opacity;
     car.position.set(cop.x, 0, cop.z);
-    car.visible = cop.visible;
+    const { pitch = 0, yaw = 0, roll = 0, steer = 0 } = cop.drive ?? {};
+    car.rotation.set(-pitch, -yaw, -roll, 'YXZ');
+    for (const tire of front) tire.rotation.y = -steer;
     const left = Math.sin(seconds * Math.PI * 4) >= 0;
     red.emissiveIntensity = left ? 2 : 0.04;
     blue.emissiveIntensity = left ? 0.04 : 2;

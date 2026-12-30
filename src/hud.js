@@ -1,6 +1,7 @@
 import { sectorLabel } from './sections.js';
 import { trafficMap } from './ui/trafficMap.js';
-import { police, scoring } from './config.js';
+import { copLength } from './police/patrol.js';
+import { police, rules, scoring } from './config.js';
 
 const byId = id => document.getElementById(id);
 const speed = byId('speed'), score = byId('score'), streak = byId('streak');
@@ -125,15 +126,14 @@ function duration(seconds) {
 const stars = byId('police-stars'), pulse = byId('police-pulse'), caught = byId('caught');
 let lastStars;
 
-function showPolice(cop, run) {
+function showPolice(cop, run, drive) {
   caught.hidden = !cop.caught;
   if (cop.caught) write(byId('caught-score'), 'Score ' + points.format(run.score));
-  write(byId('cop-distance'), 'Cop ' + Math.round(cop.gap) + ' m');
-  write(byId('cop-trend'), cop.trend < 0 ? 'Closing' : cop.trend > 0 ? 'Opening' : 'Steady');
-  const gain = byId('cop-gain');
-  const active = cop.delay > 0 || cop.recovery > 0;
-  gain.classList.toggle('active', active);
-  if (active) write(gain, '+' + Math.round(cop.savedM) + 'm');
+  const beside = Math.abs(cop.z) < (rules.playerLength + copLength) / 2;
+  const relation = beside ? (cop.x < drive.x ? 'Left' : 'Right') : cop.z < 0 ? 'Ahead'
+    : cop.trend < 0 ? 'Closing' : cop.trend > 0 ? 'Opening' : 'Steady';
+  write(byId('cop-distance'), 'Cop ' + Math.round(cop.range) + ' m');
+  write(byId('cop-trend'), relation);
   stars.style.top = police.stars.top;
   stars.style.right = police.stars.right;
   if (lastStars !== cop.stars) {
@@ -147,11 +147,13 @@ function showPolice(cop, run) {
     lastStars = cop.stars;
   }
 
-  const near = cop.gap < police.pulseRangeM && !run.hit && !cop.caught;
+  const near = cop.range < police.pulseRangeM && !run.hit && !cop.caught;
   pulse.hidden = !near;
   if (near) {
+    const edge = beside ? (cop.x < drive.x ? 'left' : 'right') : cop.z < 0 ? 'top' : 'bottom';
+    pulse.style.maskImage = 'linear-gradient(to ' + edge + ', #0003, #000)';
     const wave = Math.sin(run.time * Math.PI * 4);
-    pulse.style.opacity = 0.22 * (1 - cop.gap / police.pulseRangeM) * Math.abs(wave);
+    pulse.style.opacity = 0.22 * (1 - cop.range / police.pulseRangeM) * Math.abs(wave);
     pulse.classList.toggle('blue', wave < 0);
   }
 }
@@ -163,7 +165,7 @@ export function showHUD(drive, run, canRestart, best, cop) {
     pulse.hidden = caught.hidden = true;
     lastStars = undefined;
   }
-  if (cop) showPolice(cop, run);
+  if (cop) showPolice(cop, run, drive);
   const mode = run.clock.forced ?? 'auto';
   if (mode !== selected) {
     for (const hint of modes) hint.classList.toggle('selected', hint.dataset.mode === mode);

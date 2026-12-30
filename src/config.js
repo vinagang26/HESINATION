@@ -95,7 +95,6 @@ export const freeLook = {
   plateFov: 65,        // full-screen cockpit rear camera
   mirrorFov: 28,       // vertical FOV in the wide glass panel
   rearMargin: 30,      // fully visible metres beyond the longest police start gap
-  overlapFade: 5,      // metres to soften the existing cop mesh overlap cutoff
   fadeDistance: 45,    // additional metres before retiring NPCs
 };
 
@@ -523,20 +522,24 @@ export const rules = {
 
 export const police = {
   thresholds: [0, 6000, 15000, 30000, 50000],
+  // Inherit a private copy of Drive's remaining handling and gearbox settings.
+  patrol: {
+    lateralAccel: 17.5, turnInTime: 0.145, brakeDeceleration: 10.2,
+    breakaway: 0.91, drift: 0.34, yawDeg: 9,
+  },
+  driver: {
+    perceptionHz: 12, reactionSeconds: 0.125, memorySeconds: 1.15,
+    prediction: 0.68, commitmentSeconds: 0.44, reconsider: 0.55,
+    precision: 0.86, risk: 0.64, recovery: 0.75, errorChance: 0.09, stability: 0.72,
+  },
   // Only the starting level supplies the initial gap. Promotions preserve the lead.
   levels: {
-    1: { topSpeedKmh: 335, accelMps2: 2.4, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
-    2: { topSpeedKmh: 345, accelMps2: 3.0, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
-    3: { topSpeedKmh: 355, accelMps2: 3.5, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
-    4: { topSpeedKmh: 365, accelMps2: 4.0, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
-    5: { topSpeedKmh: 380, accelMps2: 5.0, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    1: { topSpeedKmh: 335, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    2: { topSpeedKmh: 345, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    3: { topSpeedKmh: 355, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    4: { topSpeedKmh: 365, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
+    5: { topSpeedKmh: 380, startGapM: 70, catchGapM: 3, catchHoldSeconds: 0.8 },
   },
-  threadDelayGapM: 0.8,
-  threadDelaySeconds: 1.5,
-  threadSpeedLossKmh: 40,
-  threadMaxLossGapM: 0.1,
-  threadMaxMultiplier: 1.5,
-  threadRecoverySeconds: 0.6,
   sirenRangeM: 150,
   pulseRangeM: 25,
   stars: { top: '5dvh', right: 'var(--edge)' },

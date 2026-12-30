@@ -128,13 +128,15 @@ export function fleet(scene) {
   const palette = traffic.models.paints.map(hex => new Color(hex));
   const pools = new Map(types.map(type => [type, { shapes: build(type), cars: [], meshes: [] }]));
   const matrix = new Matrix4();
-  return (cars, behind = Infinity) => {
-    rear.value = rearFadeStart();
+  return (cars, behind = Infinity, retained) => {
+    const showRetained = import.meta.env?.PROD ? false : retained;
+    // Tactical cameras can sit behind the normal player-relative fade.
+    rear.value = showRetained ? Math.max(0, -(cars[0]?.ahead ?? 0)) : rearFadeStart();
     sight.value = traffic.sightMetres;
     fade.value = Math.max(1, freeLook.fadeDistance);
     for (const pool of pools.values()) pool.cars.length = 0;
     for (const car of cars) {
-      if (car.ahead >= -behind) pools.get(car.type).cars.push(car);
+      if ((showRetained || !car.retired) && car.ahead >= -behind) pools.get(car.type).cars.push(car);
     }
     for (const pool of pools.values()) {
       const count = pool.cars.length;

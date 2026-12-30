@@ -3,8 +3,9 @@ import { handling, police, rules, traffic } from '../src/config.js';
 import { seededRandom } from '../src/lab/labCourse.js';
 import { rollingDrive, sampleHz, steering } from '../src/path.js';
 import { CopAI, copLength, copWidth } from '../src/police/copAI.js';
+import { clearance } from '../src/police/contact.js';
 import { Traffic } from '../src/traffic.js';
-import { hz, locked, recovery, snapshot, survey } from './roadSurvey.js';
+import { hz, needleGap, recovery, snapshot, survey } from './roadSurvey.js';
 
 const dt = 1 / hz, stride = hz / sampleHz;
 const { SCENARIO, DETAIL, SEED, TRAFFIC_SEEDS, DENSITY, SURVEY, GAMEPLAY_SECONDS } = process.env;
@@ -29,7 +30,7 @@ function capture(drive, run, cop) {
     && c.x + c.type.width / 2 >= Math.min(cop.x - copWidth / 2, drive.x - rules.playerWidth / 2)
     && c.x - c.type.width / 2 <= Math.max(cop.x + copWidth / 2, drive.x + rules.playerWidth / 2));
   return { dx, gap: cop.gap, centres: cop.z, visible: cop.visible, obstructed,
-    reason: !cop.visible ? 'overlap' : obstructed ? 'blocked'
+    reason: cop.zone === 'suspended' ? 'inactive' : obstructed ? 'blocked'
       : dx >= (copWidth + rules.playerWidth) / 2 ? 'lateral' : 'hold' };
 }
 
@@ -102,17 +103,19 @@ function race(seed, mode) {
   const run = new Traffic(seededRandom(seed), section, drive);
   if (mode === 'offset') drive.x += seed % 2 ? 0.25 : -0.25;
   if (traffic.sections[mode]) run.scoring.score = police.thresholds[2];
-  const cop = new CopAI(drive, run.scoring);
+  const cop = new CopAI(drive, run.scoring, police, seed);
+  if (process.env.POLICE !== '0') run.patrol = cop;
   const road = SURVEY && survey(drive, run, SURVEY === 'full');
   const nextInput = controls(seed, mode, drive, run, road);
   const passes = [], needles = [];
   run.scoring.addEventListener('pass', ({ detail }) => {
     passes.push(run.time);
-    if (detail.clearance <= police.threadDelayGapM) needles.push(run.time);
+    if (detail.clearance <= needleGap) needles.push(run.time);
   });
   let paints = 0, invalid = 0, hidden = 0;
   run.onPaint = () => paints++;
-  let input, hold, result, bound, braking, firstBrake;
+  let input, hold, result, braking, firstBrake;
+  let overlaps = 0, maxZ = 0, lateral = 0, suspended = 0;
   for (let tick = 0; tick < ticks; tick++) {
     if (tick % stride === 0) input = nextInput();
     if (input.brake) {
@@ -123,26 +126,36 @@ function race(seed, mode) {
     drive.step(dt, input);
     const advance = drive.distance - distance;
     run.step(dt, drive, advance, dt, mode === 'brake');
-    if (process.env.POLICE !== '0') cop.step(dt, advance, drive.x, run);
+    if (run.patrol && !result) {
+      maxZ = Math.max(maxZ, cop.z);
+      lateral += Math.abs(drive.x - cop.x);
+      if (cop.zone === 'suspended') suspended++;
+      if (run.cars.some(c => Math.abs(c.ahead + cop.z) < 14 &&
+        clearance(cop.drive, c.type, c.x - cop.x, c.ahead + cop.z).gap < -1e-6)) overlaps++;
+      if (clearance(cop.drive, { width: rules.playerWidth, length: rules.playerLength },
+        drive.x - cop.x, cop.z, drive.yaw).gap < -1e-6) overlaps++;
+      if (process.env.TRACE && tick % 30 === 0) console.log([run.time, drive.speed * 3.6, cop.z, cop.speed * 3.6,
+        drive.x, cop.x, cop.officer.target, cop.officer.cap * 3.6, cop.officer.reason, cop.input.brake ? 'B' : cop.input.gas ? 'G' : '-',
+        cop.stats.trafficContacts].map(n => typeof n === 'number' ? +n.toFixed(2) : n).join(' '));
+    }
     road?.update(tick + 1, speed, lateralSpeed);
     if (!result) {
       if (!cop.visible) hidden++;
       if (cop.held && !run.hit) {
         if (cop.held === dt) {
           hold = snapshot(drive, run, cop);
-          bound = 0;
         }
-        const left = police.levels[cop.stars].catchHoldSeconds - cop.held;
-        if (!bound && left > dt && locked(drive, run, cop, left)) bound = left;
-        if (capture(drive, run, cop).reason !== 'hold') invalid++;
+        if (capture(drive, run, cop).reason !== 'hold' || cop.gap < -1e-7 || cop.gap >= cop.level.catchGapM) invalid++;
       }
       if (run.hit || cop.caught || tick + 1 === ticks) {
         result = { seed, firstBrake, sinceBrake: braking == null ? null : run.time - braking, seconds: run.time, metres: drive.distance, x: drive.x, section: run.section,
+          ...cop.stats, overlaps, suspended, maxZ, endZ: cop.z, meanX: lateral / (tick + 1),
           stars: cop.stars, score: run.score, hidden, invalid, paints, passes: passes.slice(), needles: needles.slice(),
           outcome: run.hit ? 'crash' : cop.caught ? 'caught' : 'survived' };
-        if (cop.caught) Object.assign(result, capture(drive, run, cop), { bound, recovery: recovery(hold) });
+        if (cop.caught) Object.assign(result, capture(drive, run, cop), { recovery: recovery(hold) });
         if (run.hit) result.hit = run.hit.type.label;
         if (!road) break;
+        run.patrol = null;
       }
     }
     if (run.hit) break;
@@ -168,8 +181,11 @@ function summarize(runs) {
     lateral: caught.filter(r => r.dx >= (rules.playerWidth + copWidth) / 2).length,
     hidden: caught.filter(r => !r.visible).length, blocked: caught.filter(r => r.obstructed).length,
     invalidTicks: sum(runs.map(r => r.invalid)), hiddenTicks: sum(runs.map(r => r.hidden)),
-    recoverable: caught.filter(r => r.recovery).length, locked: caught.filter(r => r.bound).length,
-    longestLock: Math.max(0, ...caught.map(r => r.bound)),
+    recoverable: caught.filter(r => r.recovery).length,
+    ...Object.fromEntries(['overlaps','suspended','turns','corrections','misreads','emergencies','slides','recoveries',
+      'playerContacts','trafficContacts'].map(k => [k, sum(runs.map(r => r[k]))])),
+    maxZ: Math.max(...runs.map(r => r.maxZ)), endZ: sum(runs.map(r => r.endZ)) / seeds,
+    meanX: sum(runs.map(r => r.meanX)) / seeds,
     passes: sum(runs.map(r => r.passes.length)), needles: sum(runs.map(r => r.needles.length)),
     zeroPass: runs.filter(r => !r.passes.length).length,
     zeroPassCaught: caught.filter(r => !r.passes.length).length };

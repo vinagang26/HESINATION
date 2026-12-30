@@ -7,5 +7,6 @@ export function startAttempt(game, setup, forced, opening, random = Math.random)
   opening?.matchPhase(drive);
   const run = new Traffic(random, forced, drive, setup);
   const cop = game.pursuit ? new CopAI(drive, run.scoring) : null;
+  run.patrol = cop;
   return { drive, run, cop };
 }

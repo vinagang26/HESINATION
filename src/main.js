@@ -29,11 +29,18 @@ const status = document.getElementById('status');
 
 async function start() {
   const game = new GameState(changeState);
-  if (import.meta.env.DEV) frame = (await import('./lab/labUI.js')).install(frame, () => ({
-    clock, input, audio, streaks, menu: { get paused() { return game.paused || game.opening; } },
-    restart: () => game.playing ? restart() : game.restart(performance.now()),
-    delay: ms => { game.restartAt += ms; },
-  }));
+  let pursuitLab = null;
+  if (import.meta.env.DEV) {
+    frame = (await import('./lab/labUI.js')).install(frame, () => ({
+      clock, input, audio, streaks, scene, driving: options?.driving,
+      get inside() { return inside; },
+      restoreView() { clock.resync(); blur.reset(); selectView(); },
+      menu: { get paused() { return game.paused || game.opening; } },
+      restart: () => game.playing ? restart() : game.restart(performance.now()),
+      delay: ms => { game.restartAt += ms; },
+    }));
+    pursuitLab = frame.pursuit;
+  }
   const scene = new Scene();
   const renderer = setupLighting(scene, document.querySelector('canvas'));
   const look = new FreeLook(freeLook);
@@ -58,6 +65,7 @@ async function start() {
   if (import.meta.hot) {
     import.meta.hot.accept('./config.js', next => {
       if (!next) return;
+      if (import.meta.env.DEV) pursuitLab?.invalidate('Config reloaded during this run. Retry to verify.');
       if (next.laneCount !== laneCount) return location.reload();
       Object.assign(handling, next.handling);
       if (camera.blur.antialiasSamples !== next.camera.blur.antialiasSamples) blur.disable();
@@ -95,10 +103,10 @@ async function start() {
   const moveRoad = buildHighway(world);
   const moveTraffic = fleet(world);
   let moveCop;
-  function showPursuit(unit, time, cars) {
+  function showPursuit(unit, time) {
     moveCop ??= copModel(scene);
-    moveCop(unit, time, cars);
-    siren.update(audio.sfx, unit.gap, time);
+    moveCop(unit, time);
+    siren.update(audio.sfx, unit.range ?? unit.gap, time);
   }
   // Preview the same fraction of a turn without advancing the live head motion.
   const preview = Object.create(seat);
@@ -266,7 +274,6 @@ async function start() {
     drive.step(dt, input.state, options.driving);
     const advance = drive.distance - before;
     run.step(dt, drive, advance, elapsed, inside);
-    cop?.step(dt, advance, drive.x, run);
     const scale = options.effects.highSpeed / 100;
     const acceleration = (drive.speed - speed) / dt;
     highSpeed.update(dt, drive.speed * 3.6, camera.highSpeed, scale, acceleration);
@@ -281,6 +288,26 @@ async function start() {
   }
 
   function frame(time) {
+    if (import.meta.env.DEV && pursuitLab?.active) {
+      const snap = pursuitLab.getRenderSnapshot(time);
+      if (!snap) return;
+      hud.hidden = mirror.hidden = true;
+      siren.stop();
+      line.visible = streaks.mesh.visible = false;
+      vignette.style.opacity = 0;
+      moveCop ??= copModel(scene);
+      moveCop(snap.cop, snap.frame.time, true);
+      const cockpitView = pursuitLab.cameras.mode === 'cockpit';
+      moveCar(snap.drive, cockpitView);
+      for (const pane of glass) pane.visible = !cockpitView;
+      const view = pursuitLab.cameras.view(chase, seat, snap.drive, snap.cop);
+      pursuitLab.cameras.render(renderer, scene, view, world, moveRoad, moveTraffic, snap, options.effects.roadside);
+      return;
+    }
+    if (import.meta.env.DEV && hud.hidden && !game.opening) {
+      hud.hidden = false;
+      selectView();
+    }
     if (game.paused) {
       if (!inside && !dirty) return;
     } else {
@@ -302,7 +329,8 @@ async function start() {
     mirror.hidden = !inside || lookingBack || cop?.caught || hud.classList.contains('hud-hidden');
     const showRear = lookingBack || !mirror.hidden || look.angle !== 0;
     moveTraffic(run.cars, showRear ? Infinity : run.forwardCutoff);
-    if (cop) showPursuit(cop, run.time, showRear ? run.cars : undefined);
+    if (cop) showPursuit(cop, run.time);
+    else moveCop?.(null);
     moveCar(drive, inside);
     if (line.visible) line.update(run);
     showHUD(drive, run, run.hit && game.canRestart(time), records[game.mode], cop);
@@ -321,6 +349,12 @@ async function start() {
     vignette.style.opacity = camera.vignette.opacity * easeInSpeed(kmh, camera.vignette);
     if (!debug.hidden) {
       speedGuide.textContent = `${(drive.speed * 3.6).toFixed(1)} km/h · Overdrive ${highSpeed.overdrive.toFixed(2)}`;
+    }
+    if (import.meta.env.DEV && !debug.hidden) {
+      const officer = cop?.officer;
+      document.getElementById('pursuit-guide').textContent = cop
+        ? `Patrol ${Math.round(cop.speed * 3.6)} · ${officer.emergency ? 'emergency brake' : officer.recovering ? 'countersteer' : officer.reason} · X ${officer.target.toFixed(1)} · ${cop.input?.brake ? 'brake' : cop.input?.gas ? 'gas' : 'lift'}`
+        : '';
     }
     // Include the mirror pass in the HUD's frame totals.
     if (!mirror.hidden) {

@@ -90,7 +90,6 @@ const groups = {
     plateFov: ['Full-screen plate camera FOV (°)', 'Wider view', 'Tighter framing'],
     mirrorFov: ['Live mirror vertical FOV (°)', 'Wider view', 'Larger vehicles'],
     rearMargin: size('Clear distance beyond police start gap (m)'),
-    overlapFade: size('Police mesh fade before traffic overlap (m)'),
     fadeDistance: size('Rear traffic fade length (m)'),
   },
   camera: {
@@ -440,15 +439,24 @@ const groups = {
     yawDecay: duration('Scrape rotation'),
   },
   police: {
-    threadDelayGapM: ['Maximum clearance on a scored pass that slows the cop (m)', 'More passes qualify', 'Requires a closer pass'],
-    threadDelaySeconds: duration('Speed loss after a tight pass. Each pass refreshes the timer'),
-    threadSpeedLossKmh: ['Speed lost during the delay (km/h)', 'Gives you more room', 'Gives you less room'],
     sirenRangeM: ['Distance where the siren fades out (m)', 'Audible from farther away', 'Audible only closer up'],
     pulseRangeM: ['Distance where the red and blue edges appear (m)', 'Earlier warning', 'Later warning'],
   },
+  'police.driver': {
+    perceptionHz: ['Road observations per second', 'More frequent decisions', 'Longer between updates'],
+    reactionSeconds: time('Delay before acting on an observation'),
+    memorySeconds: duration('Keep a lost track in memory'),
+    prediction: amount('Lead on a sustained lane change'),
+    commitmentSeconds: duration('Protect a chosen manoeuvre from small reversals'),
+    reconsider: ['Willingness to abandon a turn', 'Earlier corrections', 'More commitment'],
+    precision: ['Steering accuracy', 'Tighter line, less bias', 'More positioning error'],
+    risk: ['Confidence in narrow openings', 'Less spare room', 'More conservative'],
+    recovery: ['Countersteering skill', 'Catches slides earlier', 'More slip before correction'],
+    errorChance: ['Chance of misjudging an opening on a new turn', 'More misreads', 'Fewer misreads'],
+    stability: ['Steering assistance near breakaway', 'Less sustained lock', 'More slip'],
+  },
   policeLevel: {
     topSpeedKmh: ['Police cruising limit (km/h)', 'Closes faster', 'Easier to outrun'],
-    accelMps2: ['Police acceleration (m/s²)', 'Reaches the limit sooner', 'Takes longer to reach the limit'],
     startGapM: ['Initial bumper gap if the run starts at this level (m)', 'Longer head start', 'Shorter head start'],
     catchGapM: ['Bumper gap below which capture time counts (m)', 'Larger capture zone', 'Smaller capture zone'],
     catchHoldSeconds: ['Uninterrupted time inside the capture zone (seconds)', 'More time to recover', 'Captured sooner'],
@@ -492,6 +500,7 @@ export function describe({ parents, key, path, initial }) {
   const group = parents.join('.');
   const name = parents.at(-1);
   const n = Number(key) + 1;
+  if (group === 'police.patrol') return groups.handling[key] ?? groups['handling.oversteer'][key];
   if (group.startsWith('police.levels.')) return groups.policeLevel[key];
   if (group === 'police.thresholds') return ['Score for star ' + n + '. Keep thresholds in order.', 'Earned later', 'Earned sooner'];
   if (group === 'police.stars') return ['Star position from the ' + key + ' edge', 'Use a CSS length or percentage.'];

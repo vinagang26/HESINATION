@@ -5,6 +5,7 @@ import { fields, loadVariants, resume, at } from './variantLoader.js';
 import { createLab } from './labState.js';
 import { courseStart, courseSeed, seededRandom } from './labCourse.js';
 import { logVerdict } from './verdictLog.js';
+import { createPursuitLab } from './pursuit/pursuitLabUI.js';
 
 const files = import.meta.glob('../../lab/variants/*.json', { eager: true, import: 'default' });
 
@@ -13,6 +14,20 @@ export function install(frame, getGame) {
   let variants = [], error = '';
   try { variants = loadVariants(files); }
   catch (e) { error = e.message; }
+
+  const pursuit = createPursuitLab(
+    () => game,
+    () => {
+      if (!lab?.state.open) lab = createLab(variants, getGame);
+      draw();
+    },
+    () => {
+      // A course or challenger may restart/reload the game on lab.close().
+      // Return to that trial intact. A plain launcher can close directly.
+      if (lab?.state.open && !lab.state.course && lab.active.id === 'baseline') lab.close();
+      draw();
+    },
+  );
 
   // Module constants have now been evaluated. Give the panel the original
   // defaults and let its usual startup path restore edits before scene setup.
@@ -51,7 +66,7 @@ export function install(frame, getGame) {
     </style>
     <b></b>
     <label hidden><input aria-label="Course speed" type="number" min="${startSpeedKmh}" max="${handling.topSpeedKmh}"> km/h</label>
-    <div><button id="course">Course</button><button id="retry">Restart</button><button id="blind">Blind</button><button id="close-lab">Close · B</button></div>
+    <div><button id="course">Course</button><button id="retry">Restart</button><button id="blind">Blind</button><button id="open-pursuit">Pursuit Lab</button><button id="close-lab">Close · B</button></div>
     <button id="champion"></button>
     <div aria-live="polite"><strong></strong><span></span></div>
     <small></small>
@@ -61,7 +76,7 @@ export function install(frame, getGame) {
   const note = el('input[maxlength]');
   const speed = el('input[type=number]');
   function draw(message = '') {
-    root.hidden = !lab?.state.open;
+    root.hidden = !lab?.state.open || pursuit.active;
     if (root.hidden) return;
     const { champion, active, state, challengers } = lab;
     const competing = champion !== active;
@@ -92,6 +107,11 @@ export function install(frame, getGame) {
     if (lab?.state.open) lab.close();
     else lab = createLab(variants, getGame);
   }
+  function openPursuit() {
+    if (panel.visible()) return;
+    root.hidden = true;
+    pursuit.open();
+  }
   function step(direction) {
     action(() => { note.value = ''; lab.step(direction); });
   }
@@ -121,7 +141,8 @@ export function install(frame, getGame) {
   for (const [id, fn] of Object.entries({
     course: () => lab.toggleCourse(), retry: () => lab.restart(),
     blind: () => { lab.state.blind = !lab.state.blind; },
-    champion: () => { note.value = ''; lab.compare(); }, 'close-lab': toggle,
+    champion: () => { note.value = ''; lab.compare(); },
+    'open-pursuit': openPursuit, 'close-lab': toggle,
   })) el('#' + id).onclick = event => { event.target.blur(); action(fn); };
 
   window.addEventListener('keydown', e => {
@@ -150,7 +171,7 @@ export function install(frame, getGame) {
 
   let total = 0, last = -Infinity, cooldown = 0;
   window.addEventListener('wheel', e => {
-    if (!game || !lab?.state.open || game.menu.paused || e.ctrlKey || e.target === note || e.target === speed || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    if (!game || pursuit.active || !lab?.state.open || game.menu.paused || e.ctrlKey || e.target === note || e.target === speed || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     e.preventDefault();
     const now = performance.now();
     if (now - last > 160 || total * e.deltaX < 0) total = 0;
@@ -164,9 +185,9 @@ export function install(frame, getGame) {
     }
   }, { passive: false });
 
-  return installPanel(frame, getGame, {
+  const wrapped = installPanel(frame, getGame, {
     edits,
-    get open() { return lab?.state.open; },
+    get open() { return lab?.state.open || pursuit.active; },
     mount(g, p) {
       game = g;
       panel = p;
@@ -174,4 +195,6 @@ export function install(frame, getGame) {
       draw();
     },
   });
+  wrapped.pursuit = pursuit;
+  return wrapped;
 }

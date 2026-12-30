@@ -1,11 +1,11 @@
 // Offline probes only. Never feed survey results into traffic generation.
 import { Box3, Group, Ray, Vector3 } from 'three';
-import { camera, cockpit, handling, laneCount, police, rules, scoring, traffic, wind } from '../src/config.js';
+import { camera, cockpit, handling, laneCount, rules, scoring, traffic, wind } from '../src/config.js';
 import { Chase } from '../src/chase.js';
 import { Cockpit } from '../src/cockpit.js';
 import { rollingDrive, sampleHz } from '../src/path.js';
 import { Traffic } from '../src/traffic.js';
-import { CopAI, copLength, copWidth } from '../src/police/copAI.js';
+import { CopAI } from '../src/police/copAI.js';
 
 export const hz = 120;
 const dt = 1 / hz;
@@ -24,13 +24,24 @@ export function snapshot(drive, run, cop) {
   road.scoring.score = run.score;
   let painted = false;
   road.onPaint = () => { painted = true; };
-  const pursuer = cop && Object.assign(new CopAI(d, road.scoring), cop);
+  let pursuer;
+  if (cop) {
+    // Clone identity keys together with the cars, including occluded tracks.
+    const copy = structuredClone({ cop: { ...cop, onManeuver: undefined }, player: drive, cars: run.cars });
+    const state = copy.cop;
+    road.cars = copy.cars;
+    pursuer = road.patrol = new CopAI(d, road.scoring, cop.tune);
+    Object.assign(pursuer.drive, state.drive);
+    Object.assign(pursuer.officer.senses, state.officer.senses);
+    Object.assign(pursuer.officer, state.officer, { senses: pursuer.officer.senses });
+    Object.assign(pursuer, state, { drive: pursuer.drive, officer: pursuer.officer });
+    if (pursuer.touching.delete(copy.player)) pursuer.touching.add(d);
+  }
   function step(input) {
     const before = d.distance;
     d.step(dt, input);
     const advance = d.distance - before;
     road.step(dt, d, advance);
-    pursuer?.step(dt, advance, d.x, road);
     return !painted && !road.hit && !pursuer?.caught;
   }
   return { drive: d, run: road, cop: pursuer, step };
@@ -52,23 +63,14 @@ export function recovery({ drive, run, cop }) {
   return null;
 }
 
-// Sufficient bound, only for a clear road with no possible pass or blocker.
-// The 9 m/s steering cap is the existing CopAI limit. Include one step
-// of acceleration slack for the semi-implicit Drive integrator.
-export function locked(drive, run, cop, seconds) {
-  const level = cop.tune.levels[cop.stars];
-  if (cop.delay || cop.recovery || cop.speed * 3.6 < handling.topSpeedKmh) return false;
-  const room = level.topSpeedKmh / 3.6 * seconds + cop.z + copLength;
-  if (run.cars.some(c => Math.abs(c.ahead) <= room + c.type.length / 2)) return false;
-  const reach = Math.abs(drive.lateralSpeed) * seconds + handling.lateralAccel * seconds * (seconds + dt) / 2;
-  return Math.abs(cop.x - drive.x) + reach + 9 * seconds < (copWidth + rules.playerWidth) / 2;
-}
+// Historical threshold for comparing tight passes across revisions.
+export const needleGap = 0.8;
 
 // Target either side of a civilian, release with the planner's lead, and
 // require a clean, scored needle plus a little room to exit. Lower bound:
 // untested lines may work too. Probe once per car, 1.25 s before crossing.
 function canThread(drive, run, car) {
-  const side = (car.type.width + rules.playerWidth) / 2 + police.threadDelayGapM / 2;
+  const side = (car.type.width + rules.playerWidth) / 2 + needleGap / 2;
   const near = Math.sign(drive.x - car.x) || 1;
   for (const sign of [near, -near]) {
     const target = car.x + sign * side;
@@ -81,7 +83,7 @@ function canThread(drive, run, car) {
       if (dir * (target - trial.drive.x) < 0.85) dir = 0;
       clean = trial.step({ gas: true, left: dir < 0, right: dir > 0 });
     }
-    if (clean && other.passed && !other.overlapped && other.closest <= police.threadDelayGapM) return true;
+    if (clean && other.passed && !other.overlapped && other.closest <= needleGap) return true;
   }
   return false;
 }
@@ -187,7 +189,7 @@ export function survey(drive, run, probe) {
   function finish() {
     for (const [c, item] of history) {
       if (!item.time) continue;
-      item.taken = c.passed && !c.overlapped && c.closest <= police.threadDelayGapM;
+      item.taken = c.passed && !c.overlapped && c.closest <= needleGap;
       if (probe) item.possible ||= item.taken;
     }
     data.trafficSeconds = run.time;

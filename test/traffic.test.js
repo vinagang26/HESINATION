@@ -314,8 +314,7 @@ test('Medium Dense paths respect moving vehicle clearances', () => {
 test('the same road survives delayed steering regardless of score and pursuit state', () => {
   const a = start(43, 325, null, 1), b = start(43, 325, null, 1);
   b.run.scoring.score = 50000;
-  const cop = new CopAI(b.drive, b.run.scoring);
-  cop.gap = 1;
+  b.run.patrol = new CopAI(b.drive, b.run.scoring);
   const queue = Array(sampleHz / 10).fill({ gas: true });
   let fork = a.run.forks[0], previous;
   const transitions = [];
@@ -332,10 +331,8 @@ test('the same road survives delayed steering regardless of score and pursuit st
       queue.push(point.input);
       const input = queue.shift();
       for (let j = 0; j < 120 / sampleHz; j++) {
-        const before = b.drive.distance;
         a.step(input);
         b.step(input);
-        cop.step(dt, b.drive.distance - before, b.drive.x, b.run);
         assert.ok(!a.run.hit && !b.run.hit);
       }
     }
@@ -345,25 +342,26 @@ test('the same road survives delayed steering regardless of score and pursuit st
   assert.ok(transitions.length);
 });
 
-test('wide full-throttle overtakes through real Flat Out traffic end in a valid arrest', () => {
-  const { drive, run, step } = start(22, handling.topSpeedKmh, 'flatOut', 1);
-  const cop = new CopAI(drive, run.scoring);
+for (const [seed, score] of [[22, 0], [8, 15000]]) test('wide Flat Out overtakes allow a valid arrest, seed ' + seed, () => {
+  const { drive, run, step } = start(seed, handling.topSpeedKmh, 'flatOut', 1);
+  run.scoring.score = score;
+  const cop = run.patrol = new CopAI(drive, run.scoring);
   let fork = run.forks[0];
   while (run.time < 60 && !cop.caught) {
     for (const { input } of fork.fast.points) {
       for (let i = 0; i < 120 / sampleHz && !cop.caught; i++) {
-        const before = drive.distance;
         step(input);
-        cop.step(dt, drive.distance - before, drive.x, run);
         assert.ok(!run.hit);
         assert.equal(drive.speed, handling.topSpeedKmh / 3.6);
-        if (cop.held) assert.ok(cop.clearToCapture(drive.x, run.cars));
+        if (run.time < 25) assert.equal(run.score, score);
+        if (cop.held) assert.ok(cop.gap >= 0 && cop.gap < 3 && Math.abs(cop.x - drive.x) < 2.01);
       }
       if (cop.caught) break;
     }
     fork = run.forks[run.forks.indexOf(fork) + 1];
   }
-  assert.equal(run.score, 0);
+  if (seed === 8) assert.equal(run.score, score);
+  else assert.ok(run.score > score);
   assert.ok(cop.caught && cop.visible);
 });
 
