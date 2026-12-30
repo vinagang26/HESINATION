@@ -72,7 +72,7 @@ console.log({ outcomes, totalTicks: total });
 
 for (const assists of [true, false]) {
   const replay = record('feint-benchmark', { assists }, {}, 900);
-  assert.equal(replay.endTick, assists ? 403 : 487);
+  assert.equal(replay.endTick, assists ? 406 : 487);
   verify(replay);
   console.log({ assists, seconds: replay.endTick * DT });
 }

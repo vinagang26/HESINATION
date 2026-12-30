@@ -448,6 +448,7 @@ const groups = {
     memorySeconds: duration('Keep a lost track in memory'),
     prediction: amount('Lead on a sustained lane change'),
     commitmentSeconds: duration('Protect a chosen manoeuvre from small reversals'),
+    interceptSeconds: duration('Follow through on a close interception before unwinding'),
     reconsider: ['Willingness to abandon a turn', 'Earlier corrections', 'More commitment'],
     precision: ['Steering accuracy', 'Tighter line, less bias', 'More positioning error'],
     risk: ['Confidence in narrow openings', 'Less spare room', 'More conservative'],
